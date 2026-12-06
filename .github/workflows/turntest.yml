@@ -50,4 +50,4 @@ jobs:
           cd tools
           OUT=$(node turntest.mjs "turn:$IP:3478" test test "" 2>&1 | tail -c 600 | tr '\n' ' ')
           echo "::warning::RESULT control: $OUT"
-          ps aux | grep -c turnserver
+          echo "::warning::PS $(ps aux | grep turnserve[r] | head -2 | cut -c1-200)"

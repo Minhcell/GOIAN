@@ -3,6 +3,14 @@ import { chromium } from 'playwright';
 const [,, urls, user, pass, hmac] = process.argv;
 const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const p = await b.newPage();
+await p.goto('https://example.com').catch(() => {});
+const diag = await p.evaluate(async () => {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  pc.createDataChannel('x'); await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(r => setTimeout(r, 4000));
+  const sdp = pc.localDescription.sdp; return 'host=' + (sdp.match(/typ host/g) || []).length + ' srflx=' + (sdp.match(/typ srflx/g) || []).length + ' secure=' + isSecureContext;
+});
+console.log('DIAG', diag);
 if (process.env.POL) await p.evaluate(v => globalThis.__POL = v, process.env.POL);
 const ok = await p.evaluate(async ({ urls, user, pass, hmac }) => {
   let username = user, credential = pass;
