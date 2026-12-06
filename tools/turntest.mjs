@@ -1,8 +1,9 @@
 // Thử 1 máy chủ TURN: 2 kết nối chỉ được đi qua relay, gửi tin qua lại
 import { chromium } from 'playwright';
 const [,, urls, user, pass, hmac] = process.argv;
-const b = await chromium.launch();
+const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const p = await b.newPage();
+if (process.env.POL) await p.evaluate(v => globalThis.__POL = v, process.env.POL);
 const ok = await p.evaluate(async ({ urls, user, pass, hmac }) => {
   let username = user, credential = pass;
   if (hmac) {
@@ -11,15 +12,16 @@ const ok = await p.evaluate(async ({ urls, user, pass, hmac }) => {
     const s = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(username)));
     credential = btoa(String.fromCharCode(...s));
   }
-  const cfg = { iceServers: [{ urls: urls.split(','), username, credential }], iceTransportPolicy: 'relay' };
+  const cfg = { iceServers: [{ urls: urls.split(','), username, credential }], iceTransportPolicy: (globalThis.__POL || 'relay') };
   const a = new RTCPeerConnection(cfg), z = new RTCPeerConnection(cfg);
-  let relayCount = 0;
-  a.onicecandidate = e => { if (e.candidate) { if (/ typ relay/.test(e.candidate.candidate)) relayCount++; z.addIceCandidate(e.candidate).catch(() => {}); } };
-  z.onicecandidate = e => { if (e.candidate) a.addIceCandidate(e.candidate).catch(() => {}); };
+  const gather = pc => new Promise(r => { if (pc.iceGatheringState === 'complete') return r(); pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && r()); setTimeout(r, 8000); });
   const dc = a.createDataChannel('t');
   const got = new Promise(r => { z.ondatachannel = ev => { ev.channel.onmessage = m => r(m.data); }; });
-  await a.setLocalDescription(await a.createOffer()); await z.setRemoteDescription(a.localDescription);
-  await z.setLocalDescription(await z.createAnswer()); await a.setRemoteDescription(z.localDescription);
+  await a.setLocalDescription(await a.createOffer()); await gather(a);
+  const relayCount = (a.localDescription.sdp.match(/ typ relay/g) || []).length;
+  await z.setRemoteDescription(a.localDescription);
+  await z.setLocalDescription(await z.createAnswer()); await gather(z);
+  await a.setRemoteDescription(z.localDescription);
   const opened = new Promise(r => dc.onopen = r);
   const res = await Promise.race([opened.then(() => { dc.send('xin chao'); return got; }), new Promise(r => setTimeout(() => r('TIMEOUT relay=' + relayCount), 15000))]);
   return res;
