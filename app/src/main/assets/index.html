@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Gọi Ẩn</title>
+<style>
+:root{--bg:#0b1220;--card:#131c2e;--card2:#1b2740;--line:#24324f;--tx:#e6edf7;--mut:#8a9bb8;--ac:#22c55e;--ac2:#16a34a;--red:#ef4444;--blue:#3b82f6;--me:#1d4ed8;--them:#1f2b45}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;overflow:hidden;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+input,select,textarea{font:inherit;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;width:100%;-webkit-user-select:text;user-select:text}
+input:focus,textarea:focus{border-color:var(--ac)}
+.screen{position:absolute;inset:0;display:none;flex-direction:column}
+.screen.on{display:flex}
+.top{display:flex;align-items:center;gap:8px;padding:12px 12px;background:var(--card);border-bottom:1px solid var(--line);min-height:56px}
+.top h1{font-size:19px;margin:0;flex:1;display:flex;align-items:center;gap:8px}
+.ib{width:40px;height:40px;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
+.ib:active{background:var(--card2)}
+.body{flex:1;overflow-y:auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.lbl{color:var(--mut);font-size:13px;margin-bottom:6px}
+.mynum{font-size:30px;font-weight:700;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;align-items:center}
+.btn{background:var(--card2);border:1px solid var(--line);padding:10px 14px;border-radius:10px;flex:1;text-align:center;white-space:nowrap}
+.btn:active{filter:brightness(1.3)}
+.btn.g{background:var(--ac2);border-color:var(--ac2);color:#fff}
+.btn.b{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.r{background:var(--red);border-color:var(--red);color:#fff}
+.dot{width:10px;height:10px;border-radius:50%;background:#64748b;display:inline-block;flex:none}
+.dot.on{background:var(--ac)}.dot.wait{background:#f59e0b}.dot.off{background:var(--red)}
+.st{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px;margin-top:6px}
+.dial{font-size:22px;letter-spacing:1px;text-align:center;font-variant-numeric:tabular-nums}
+.item{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--line);margin-bottom:8px}
+.item:active{background:var(--card2)}
+.av{width:42px;height:42px;border-radius:50%;background:var(--card2);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none;position:relative}
+.av .dot{position:absolute;right:0;bottom:0;border:2px solid var(--card)}
+.it{flex:1;min-width:0}.it b{display:block}.it small{color:var(--mut);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{background:var(--ac2);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
+.note{color:var(--mut);font-size:12.5px;line-height:1.5;text-align:center;padding:8px 6px}
+.empty{color:var(--mut);text-align:center;padding:24px 8px}
+/* chat */
+.ctitle{flex:1;min-width:0}.ctitle b{display:block;font-size:16px}.ctitle small{color:var(--mut);font-size:12px;display:flex;align-items:center;gap:5px}
+#msgs{flex:1;overflow-y:auto;padding:10px 10px 4px;display:flex;flex-direction:column;gap:4px}
+.m{max-width:80%;padding:8px 11px;border-radius:14px;line-height:1.4;word-wrap:break-word;white-space:pre-wrap;position:relative;-webkit-user-select:text;user-select:text}
+.m.me{align-self:flex-end;background:var(--me);border-bottom-right-radius:4px}
+.m.them{align-self:flex-start;background:var(--them);border-bottom-left-radius:4px}
+.m.sys{align-self:center;background:transparent;color:var(--mut);font-size:12px;text-align:center}
+.m .meta{font-size:10.5px;opacity:.7;margin-top:3px;text-align:right}
+.m img,.m video{max-width:100%;max-height:260px;border-radius:10px;display:block}
+.m .fl{display:flex;align-items:center;gap:8px}
+.m .fl button{background:rgba(255,255,255,.15);padding:6px 10px;border-radius:8px}
+.cbar{display:flex;gap:6px;align-items:flex-end;padding:8px;background:var(--card);border-top:1px solid var(--line)}
+.cbar textarea{resize:none;max-height:110px;min-height:42px;border-radius:21px;padding:10px 14px}
+.send{width:44px;height:44px;border-radius:50%;background:var(--ac2);color:#fff;font-size:18px;flex:none}
+.att{width:44px;height:44px;border-radius:50%;background:var(--card2);font-size:20px;flex:none}
+/* call */
+#call{position:fixed;inset:0;background:#05080f;z-index:50;display:none;flex-direction:column;align-items:center}
+#call.on{display:flex}
+#rv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;display:none}
+#lv{position:absolute;right:12px;top:12px;width:110px;height:150px;object-fit:cover;border-radius:12px;border:2px solid #fff3;background:#111;display:none;z-index:2;transform:scaleX(-1)}
+.cinfo{position:relative;z-index:2;margin-top:14vh;text-align:center;text-shadow:0 1px 4px #000}
+.cinfo .big{width:96px;height:96px;border-radius:50%;background:var(--card2);margin:0 auto 14px;display:flex;align-items:center;justify-content:center;font-size:40px}
+.cinfo h2{margin:0 0 6px;font-size:26px;letter-spacing:1px}
+.cinfo p{margin:0;color:#cbd5e1}
+.cbtns{position:absolute;bottom:6vh;left:0;right:0;display:flex;justify-content:center;gap:18px;flex-wrap:wrap;z-index:2;padding:0 10px}
+.cb{width:62px;height:62px;border-radius:50%;background:#ffffff26;font-size:24px;display:flex;align-items:center;justify-content:center;flex-direction:column}
+.cb.off{background:#fff;color:#111}
+.cb.end{background:var(--red)}.cb.ans{background:var(--ac2)}
+.cb span{font-size:10px;margin-top:2px}
+/* modal */
+#modal{position:fixed;inset:0;background:#000a;z-index:80;display:none;align-items:center;justify-content:center;padding:20px}
+#modal.on{display:flex}
+.mbox{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;width:100%;max-width:400px}
+.mbox h3{margin:0 0 10px}.mbox p{color:var(--mut);line-height:1.5;margin:0 0 14px;white-space:pre-wrap}
+#viewer{position:fixed;inset:0;background:#000;z-index:90;display:none;align-items:center;justify-content:center}
+#viewer.on{display:flex}#viewer img{max-width:100%;max-height:100%}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;color:#fff;padding:10px 16px;border-radius:20px;z-index:99;font-size:14px;display:none;max-width:90%;text-align:center}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.sw:last-child{border-bottom:0}
+.sw div{flex:1}.sw small{color:var(--mut);display:block;font-size:12.5px;margin-top:2px;line-height:1.4}
+.tg{width:48px;height:28px;border-radius:14px;background:#475569;position:relative;flex:none;transition:.2s}
+.tg::after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s}
+.tg.on{background:var(--ac2)}.tg.on::after{left:23px}
+.safety{font-family:monospace;font-size:16px;letter-spacing:1px;background:var(--card2);padding:8px;border-radius:8px;text-align:center}
+.copy{font-size:11px;color:var(--mut);text-align:center;padding:6px}
+</style>
+</head>
+<body>
+
+<!-- HOME -->
+<div class="screen on" id="home">
+  <div class="top">
+    <h1>🔒 Gọi Ẩn</h1>
+    <button class="ib" onclick="openSettings()" title="Cài đặt">⚙️</button>
+    <button class="ib" onclick="confirmExit()" title="Thoát & xóa">⏻</button>
+  </div>
+  <div class="body">
+    <div class="card">
+      <div class="lbl">Số ảo của bạn</div>
+      <div class="mynum" id="mynum">— — —</div>
+      <div class="st"><span class="dot wait" id="mydot"></span><span id="mystat">Đang tạo số…</span></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" onclick="copyNum()">📋 Sao chép</button>
+        <button class="btn" onclick="confirmNewNumber()">🔄 Đổi số mới</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="lbl">Nhập số ảo của người cần liên lạc</div>
+      <input id="dialIn" class="dial" inputmode="numeric" maxlength="13" placeholder="0xxx xxx xxx" autocomplete="off">
+      <div class="row" style="margin-top:10px">
+        <button class="btn g" onclick="dialAction('chat')">💬 Nhắn tin</button>
+        <button class="btn b" onclick="dialAction('voice')">📞 Gọi</button>
+        <button class="btn b" onclick="dialAction('video')">🎥 Video</button>
+      </div>
+    </div>
+    <div class="lbl" style="padding:0 4px">Cuộc trò chuyện (chỉ trong phiên này)</div>
+    <div id="list"></div>
+    <div class="note">Tin nhắn, cuộc gọi, ảnh/file chỉ nằm trong RAM và đi thẳng giữa hai máy, được mã hóa đầu-cuối. Không có máy chủ nào lưu lại. Thoát app hoặc gỡ app là mất hết.</div>
+    <div class="copy">Gọi Ẩn v1.0 · Minhcell</div>
+  </div>
+</div>
+
+<!-- CHAT -->
+<div class="screen" id="chat">
+  <div class="top">
+    <button class="ib" onclick="goHome()">←</button>
+    <div class="ctitle" onclick="showPeerInfo()">
+      <b id="cname">—</b>
+      <small><span class="dot" id="cdot"></span><span id="cstat">—</span></small>
+    </div>
+    <button class="ib" onclick="startCall(false)">📞</button>
+    <button class="ib" onclick="startCall(true)">🎥</button>
+    <button class="ib" onclick="chatMenu()">⋮</button>
+  </div>
+  <div id="msgs"></div>
+  <div class="cbar">
+    <button class="att" onclick="pickFile()">📎</button>
+    <textarea id="txt" rows="1" placeholder="Nhập tin nhắn…"></textarea>
+    <button class="send" onclick="sendText()">➤</button>
+  </div>
+  <input type="file" id="fileIn" multiple style="display:none">
+</div>
+
+<!-- SETTINGS -->
+<div class="screen" id="settings">
+  <div class="top">
+    <button class="ib" onclick="closeSettings()">←</button>
+    <h1>Cài đặt</h1>
+  </div>
+  <div class="body">
+    <div class="card">
+      <div class="sw">
+        <div><b>Giữ số đến khi gỡ app</b><small>Bật: số ảo giữ nguyên mỗi lần mở app (khóa được cất trong vùng riêng của app, gỡ app là mất).<br>Tắt: mỗi lần mở app tạo số mới, không lưu gì cả.</small></div>
+        <button class="tg" id="tgKeep" onclick="toggleKeep()"></button>
+      </div>
+      <div class="sw">
+        <div><b>Tự xóa tin nhắn</b><small>Tin bạn gửi sẽ tự xóa ở cả hai máy sau thời gian này.</small></div>
+        <select id="selTtl" style="width:auto" onchange="saveSetting('ttl', +this.value)">
+          <option value="0">Không</option><option value="30">30 giây</option><option value="60">1 phút</option>
+          <option value="300">5 phút</option><option value="3600">1 giờ</option>
+        </select>
+      </div>
+      <div class="sw">
+        <div><b>Xóa sạch khi đưa app ra nền</b><small>Bấm Home/chuyển app là thoát và xóa ngay (không nhận được cuộc gọi khi chạy nền).</small></div>
+        <button class="tg" id="tgPanic" onclick="toggleSetting('panic')"></button>
+      </div>
+      <div class="sw">
+        <div><b>Chỉ nhận từ số đã liên lạc</b><small>Từ chối người lạ chủ động gọi/nhắn tới (chỉ nhận số bạn đã nhắn/gọi trong phiên này).</small></div>
+        <button class="tg" id="tgOnlyKnown" onclick="toggleSetting('onlyKnown')"></button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="lbl">Mã an toàn của bạn</div>
+      <div class="safety" id="mySafety">—</div>
+      <div class="note" style="text-align:left">Đọc mã này cho người kia so sánh (qua cuộc gọi). Nếu trùng khớp với mã họ thấy trong mục thông tin trò chuyện thì không có ai đứng giữa nghe lén.</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Máy chủ chuyển tiếp TURN riêng (không bắt buộc)</div>
+      <div class="note" style="text-align:left;padding:0 0 8px">Khi hai máy dùng 4G khác nhà mạng không nối thẳng được, app dùng máy chủ chuyển tiếp miễn phí mặc định. Máy chủ này chỉ chuyển gói đã mã hóa, không giải mã được. Nếu hay gọi không được, đăng ký TURN miễn phí tại metered.ca rồi nhập vào đây.</div>
+      <input id="turnUrl" placeholder="turn:standard.relay.metered.ca:80" style="margin-bottom:8px">
+      <input id="turnUser" placeholder="Username" style="margin-bottom:8px">
+      <input id="turnPass" placeholder="Password / Credential" style="margin-bottom:8px">
+      <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu & kết nối lại</button>
+    </div>
+  </div>
+</div>
+
+<!-- CALL -->
+<div id="call">
+  <video id="rv" autoplay playsinline></video>
+  <video id="lv" autoplay playsinline muted></video>
+  <div class="cinfo" id="cinfo">
+    <div class="big">👤</div>
+    <h2 id="callName">—</h2>
+    <p id="callStat">—</p>
+  </div>
+  <div class="cbtns" id="cbtns"></div>
+</div>
+
+<div id="modal"><div class="mbox"><h3 id="mt"></h3><p id="mp"></p><div id="mx"></div><div class="row" id="mb"></div></div></div>
+<div id="viewer" onclick="this.classList.remove('on');this.innerHTML=''"></div>
+<div id="toast"></div>
+<audio id="ra" autoplay playsinline style="display:none"></audio>
+
+<script src="peerjs.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

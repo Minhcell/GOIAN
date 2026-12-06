@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'vn.minhcell.goian'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'vn.minhcell.goian'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        rel {
+            storeFile file('goian.keystore')
+            storePassword 'goian2026'
+            keyAlias 'goian'
+            keyPassword 'goian2026'
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.rel }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
