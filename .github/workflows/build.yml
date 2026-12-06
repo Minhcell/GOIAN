@@ -20,6 +20,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       TURN_KEY_ID: ${{ secrets.TURN_KEY_ID }}
       TURN_KEY_API_TOKEN: ${{ secrets.TURN_KEY_API_TOKEN }}
+      GOIAN_SERVER: ${{ secrets.GOIAN_SERVER }}
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,8 +29,14 @@ jobs:
       - name: Deploy
         id: deploy
         run: |
+          if [ -n "$GOIAN_SERVER" ]; then
+            H=$(echo "$GOIAN_SERVER" | sed -e 's#^https\?://##' -e 's#/.*$##')
+            echo "host=$H" >> $GITHUB_OUTPUT
+            echo "::warning::RESULT server: dùng máy chủ đã cài sẵn (secret GOIAN_SERVER)"
+            exit 0
+          fi
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::warning::RESULT server: chưa có secret Cloudflare, dùng tổng đài công cộng"
+            echo "::warning::RESULT server: chưa có máy chủ riêng, dùng tổng đài công cộng"
             exit 0
           fi
           cd server
@@ -62,7 +70,7 @@ jobs:
           gradle-version: '8.9'
       - name: Gắn máy chủ riêng vào app
         if: needs.server.outputs.host != ''
-        run: sed -i "s/__GOIAN_SERVER__/${{ needs.server.outputs.host }}/" app/src/main/assets/core.js
+        run: echo "::add-mask::${{ needs.server.outputs.host }}" && sed -i "s/__GOIAN_SERVER__/${{ needs.server.outputs.host }}/" app/src/main/assets/core.js
       - name: Build APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
