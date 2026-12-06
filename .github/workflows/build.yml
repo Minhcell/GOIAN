@@ -71,6 +71,13 @@ jobs:
       - name: Gắn máy chủ riêng vào app
         if: needs.server.outputs.host != ''
         run: echo "::add-mask::${{ needs.server.outputs.host }}" && sed -i "s/__GOIAN_SERVER__/${{ needs.server.outputs.host }}/" app/src/main/assets/core.js
+      - name: Gắn TURN Metered vào app
+        env:
+          T: ${{ secrets.METERED_TURN_URL }}
+        if: env.T != ''
+        run: |
+          echo "::add-mask::$T"
+          python3 -c "import os;p='app/src/main/assets/core.js';s=open(p).read().replace('__GOIAN_TURN__',os.environ['T'].strip());open(p,'w').write(s)"
       - name: Build APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties

@@ -11,6 +11,9 @@
 
 // Máy chủ riêng (Cloudflare) — được GitHub Actions điền khi build. Trống = dùng tổng đài PeerJS công cộng.
 const BUILT_SERVER = '__GOIAN_SERVER__';
+// Link lấy TURN (Metered) gắn sẵn khi build. Trống = không có.
+const BUILT_TURN = '__GOIAN_TURN__';
+const TURN_API = BUILT_TURN.startsWith('__') ? '' : BUILT_TURN;
 const SERVER = window.GOIAN_SERVER || (BUILT_SERVER.startsWith('__') ? null : { host: BUILT_SERVER, port: 443, secure: true });
 
 const NA = window.Android || {

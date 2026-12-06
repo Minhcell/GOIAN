@@ -46,7 +46,7 @@ async function iceServers() {
   const list = [];
   const turns = [];
   if (S.set.turnUrl && S.set.turnUser) turns.push({ urls: S.set.turnUrl.split(/[\s,]+/).filter(Boolean), username: S.set.turnUser, credential: S.set.turnPass });
-  for (const u of [S.set.turnApi, SERVER ? serverBase() + '/turn' : '']) {
+  for (const u of [S.set.turnApi, TURN_API, SERVER ? serverBase() + '/turn' : '']) {
     if (!u) continue;
     try { (await fetchTurnList(u)).forEach(x => turns.push(x)); }
     catch (e) { if (u === S.set.turnApi) toast('Không lấy được TURN từ link đã nhập'); }
