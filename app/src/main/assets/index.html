@@ -84,6 +84,9 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .tg.on{background:var(--ac2)}.tg.on::after{left:23px}
 .safety{font-family:monospace;font-size:16px;letter-spacing:1px;background:var(--card2);padding:8px;border-radius:8px;text-align:center}
 .copy{font-size:11px;color:var(--mut);text-align:center;padding:6px}
+.ib.sm{width:32px;height:32px;font-size:16px;color:var(--mut)}
+.dialrow{display:flex;gap:6px;margin-top:8px}.dialrow .btn{padding:10px 6px}
+.numbig{font-size:24px;font-weight:700;letter-spacing:1px;font-family:monospace;text-align:center;padding:6px 0}
 </style>
 </head>
 <body>
@@ -91,33 +94,20 @@ input:focus,textarea:focus{border-color:var(--ac)}
 <!-- HOME -->
 <div class="screen on" id="home">
   <div class="top">
-    <h1>🔒 Gọi Ẩn</h1>
+    <h1>🔒 Gọi Ẩn <span class="dot wait" id="mydot"></span></h1>
     <button class="ib" onclick="openSettings()" title="Cài đặt">⚙️</button>
     <button class="ib" onclick="confirmExit()" title="Thoát & xóa">⏻</button>
   </div>
   <div class="body">
-    <div class="card">
-      <div class="lbl">Số ảo của bạn</div>
-      <div class="mynum" id="mynum">— — —</div>
-      <div class="st"><span class="dot wait" id="mydot"></span><span id="mystat">Đang tạo số…</span></div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn" onclick="copyNum()">📋 Sao chép</button>
-        <button class="btn" onclick="confirmNewNumber()">🔄 Đổi số mới</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="lbl">Nhập số ảo của người cần liên lạc</div>
-      <input id="dialIn" class="dial" inputmode="numeric" maxlength="13" placeholder="0xxx xxx xxx" autocomplete="off">
-      <div class="row" style="margin-top:10px">
-        <button class="btn g" onclick="dialAction('chat')">💬 Nhắn tin</button>
+    <div class="card" style="padding:10px">
+      <input id="dialIn" class="dial" maxlength="19" placeholder="Nhập số ảo" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <div class="dialrow">
+        <button class="btn g" onclick="dialAction('chat')">💬 Nhắn</button>
         <button class="btn b" onclick="dialAction('voice')">📞 Gọi</button>
         <button class="btn b" onclick="dialAction('video')">🎥 Video</button>
       </div>
     </div>
-    <div class="lbl" style="padding:0 4px">Cuộc trò chuyện (chỉ trong phiên này)</div>
     <div id="list"></div>
-    <div class="note">Tin nhắn, cuộc gọi, ảnh/file chỉ nằm trong RAM và đi thẳng giữa hai máy, được mã hóa đầu-cuối. Không có máy chủ nào lưu lại. Thoát app hoặc gỡ app là mất hết.</div>
-    <div class="copy">Gọi Ẩn v1.2 · Minhcell</div>
   </div>
 </div>
 
@@ -150,42 +140,52 @@ input:focus,textarea:focus{border-color:var(--ac)}
   </div>
   <div class="body">
     <div class="card">
+      <div class="lbl">Số ảo của tôi</div>
+      <div class="numbig" id="mynum">—</div>
+      <div class="st" style="justify-content:center"><span id="mystat">Đang kết nối…</span></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" onclick="copyNum()">📋 Sao chép</button>
+        <button class="btn" onclick="confirmNewNumber()">🔄 Đổi số mới</button>
+      </div>
+    </div>
+    <div class="card">
       <div class="sw">
-        <div><b>Giữ số đến khi gỡ app</b><small>Bật: số ảo giữ nguyên mỗi lần mở app (khóa được cất trong vùng riêng của app, gỡ app là mất).<br>Tắt: mỗi lần mở app tạo số mới, không lưu gì cả.</small></div>
-        <button class="tg" id="tgKeep" onclick="toggleKeep()"></button>
+        <div><b>Ẩn IP</b><small id="hideNote"></small></div>
+        <button class="tg" id="tg_hideIp" onclick="toggleSetting('hideIp')"></button>
       </div>
       <div class="sw">
-        <div><b>Tự xóa tin nhắn</b><small>Tin bạn gửi sẽ tự xóa ở cả hai máy sau thời gian này.</small></div>
+        <div><b>Giữ số ảo đến khi gỡ app</b><small>Tắt: mỗi lần mở app có số mới.</small></div>
+        <button class="tg" id="tg_keep" onclick="toggleSetting('keep')"></button>
+      </div>
+      <div class="sw">
+        <div><b>Tự xóa tin nhắn</b><small>Tự xóa ở cả hai máy sau thời gian này.</small></div>
         <select id="selTtl" style="width:auto" onchange="saveSetting('ttl', +this.value)">
           <option value="0">Không</option><option value="30">30 giây</option><option value="60">1 phút</option>
           <option value="300">5 phút</option><option value="3600">1 giờ</option>
         </select>
       </div>
       <div class="sw">
-        <div><b>Xóa sạch khi đưa app ra nền</b><small>Bấm Home/chuyển app là thoát và xóa ngay (không nhận được cuộc gọi khi chạy nền).</small></div>
-        <button class="tg" id="tgPanic" onclick="toggleSetting('panic')"></button>
+        <div><b>Chỉ nhận từ danh bạ</b><small>Từ chối số lạ gọi/nhắn tới.</small></div>
+        <button class="tg" id="tg_onlyKnown" onclick="toggleSetting('onlyKnown')"></button>
       </div>
       <div class="sw">
-        <div><b>Chỉ nhận từ số đã liên lạc</b><small>Từ chối người lạ chủ động gọi/nhắn tới (chỉ nhận số bạn đã nhắn/gọi trong phiên này).</small></div>
-        <button class="tg" id="tgOnlyKnown" onclick="toggleSetting('onlyKnown')"></button>
+        <div><b>Xóa sạch khi ra nền</b><small>Bấm Home là thoát và xóa ngay.</small></div>
+        <button class="tg" id="tg_panic" onclick="toggleSetting('panic')"></button>
       </div>
     </div>
-    <div class="card">
-      <div class="lbl">Mã an toàn của bạn</div>
-      <div class="safety" id="mySafety">—</div>
-      <div class="note" style="text-align:left">Đọc mã này cho người kia so sánh (qua cuộc gọi). Nếu trùng khớp với mã họ thấy trong mục thông tin trò chuyện thì không có ai đứng giữa nghe lén.</div>
-    </div>
     <details class="card">
-      <summary style="color:var(--mut);padding:2px 0">Nâng cao (không cần cài)</summary>
-      <div class="lbl" style="margin-top:10px">Máy chủ chuyển tiếp TURN riêng</div>
-      <div class="note" style="text-align:left;padding:0 0 8px">Bình thường không cần nhập gì. Chỉ dùng khi một mạng nào đó chặn hẳn kết nối trực tiếp giữa hai máy.</div>
-      <input id="turnApi" placeholder="Link lấy TURN (https://….metered.live/api/v1/turn/credentials?apiKey=…)" style="margin-bottom:8px">
-      <div class="note" style="text-align:left;padding:0 0 8px">Hoặc nhập thủ công:</div>
-      <input id="turnUrl" placeholder="turn:standard.relay.metered.ca:80" style="margin-bottom:8px">
+      <summary style="color:var(--mut);padding:2px 0">Bảo mật &amp; nâng cao</summary>
+      <div class="lbl" style="margin-top:10px">Mã an toàn của tôi</div>
+      <div class="safety" id="mySafety">—</div>
+      <button class="btn r" style="width:100%;margin:12px 0" onclick="clearSaved()">Xóa toàn bộ danh bạ trong app</button>
+      <div class="lbl">TURN riêng (không cần nhập)</div>
+      <input id="turnApi" placeholder="Link lấy TURN" style="margin-bottom:8px">
+      <input id="turnUrl" placeholder="turn:host:port" style="margin-bottom:8px">
       <input id="turnUser" placeholder="Username" style="margin-bottom:8px">
-      <input id="turnPass" placeholder="Password / Credential" style="margin-bottom:8px">
-      <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu & kết nối lại</button>
+      <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
+      <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
+    <div class="copy">Gọi Ẩn v2.0 · Minhcell</div>
   </div>
 </div>
 
@@ -207,6 +207,9 @@ input:focus,textarea:focus{border-color:var(--ac)}
 <audio id="ra" autoplay playsinline style="display:none"></audio>
 
 <script src="peerjs.min.js"></script>
-<script src="app.js"></script>
+<script src="core.js"></script>
+<script src="net.js"></script>
+<script src="ui.js"></script>
+<script src="calls.js"></script>
 </body>
 </html>

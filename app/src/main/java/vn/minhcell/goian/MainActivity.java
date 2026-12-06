@@ -47,6 +47,15 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.Collections;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -298,7 +307,49 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    /* Kho bí mật: AES-256-GCM, khóa nằm trong Android Keystore (không xuất ra được, gỡ app là mất) */
+    SecretKey secretKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (!ks.containsAlias("goian_store")) {
+            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            kg.init(new KeyGenParameterSpec.Builder("goian_store", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build());
+            kg.generateKey();
+        }
+        return (SecretKey) ks.getKey("goian_store", null);
+    }
+    SharedPreferences store() { return getSharedPreferences("gs", MODE_PRIVATE); }
+
     class Bridge {
+        @JavascriptInterface public String secureGet(String k) {
+            try {
+                String v = store().getString(k, null);
+                if (v == null || v.isEmpty()) return "";
+                byte[] all = Base64.decode(v, Base64.NO_WRAP);
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, secretKey(), new GCMParameterSpec(128, all, 0, 12));
+                return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
+            } catch (Exception e) { return ""; }
+        }
+
+        @JavascriptInterface public boolean secureSet(String k, String val) {
+            try {
+                if (val == null || val.isEmpty()) { store().edit().remove(k).commit(); return true; }
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.ENCRYPT_MODE, secretKey());
+                byte[] iv = c.getIV();
+                byte[] ct = c.doFinal(val.getBytes(StandardCharsets.UTF_8));
+                byte[] all = new byte[iv.length + ct.length];
+                System.arraycopy(iv, 0, all, 0, iv.length);
+                System.arraycopy(ct, 0, all, iv.length, ct.length);
+                store().edit().putString(k, Base64.encodeToString(all, Base64.NO_WRAP)).commit();
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
         @JavascriptInterface public boolean isForeground() { return foreground; }
 
         @JavascriptInterface public String getLanIps() {

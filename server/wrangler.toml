@@ -1,0 +1,13 @@
+name = "edge-relay"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+observability = { enabled = false }
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]

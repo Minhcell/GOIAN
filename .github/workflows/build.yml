@@ -3,47 +3,98 @@ name: Build APK
 on:
   push:
     branches: [ main ]
+    paths-ignore: [ 'tools/turntest.mjs', '.github/workflows/turntest.yml', 'README.md' ]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  server:
+    name: Deploy server (Cloudflare)
+    runs-on: ubuntu-latest
+    outputs:
+      host: ${{ steps.deploy.outputs.host }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TURN_KEY_ID: ${{ secrets.TURN_KEY_ID }}
+      TURN_KEY_API_TOKEN: ${{ secrets.TURN_KEY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Deploy
+        id: deploy
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::RESULT server: chưa có secret Cloudflare, dùng tổng đài công cộng"
+            exit 0
+          fi
+          cd server
+          npm i wrangler@4 >/dev/null 2>&1
+          OUT=$(npx wrangler deploy 2>&1) || { echo "::warning::RESULT deploy-fail: $(echo "$OUT" | tail -c 700 | tr '\n' ' ')"; exit 1; }
+          URL=$(echo "$OUT" | grep -o 'https://[a-zA-Z0-9.-]*workers.dev' | head -1)
+          if [ -n "$TURN_KEY_ID" ]; then
+            echo "$TURN_KEY_ID" | npx wrangler secret put TURN_KEY_ID >/dev/null 2>&1
+            echo "$TURN_KEY_API_TOKEN" | npx wrangler secret put TURN_KEY_TOKEN >/dev/null 2>&1
+          fi
+          echo "host=${URL#https://}" >> $GITHUB_OUTPUT
+          echo "::warning::RESULT deployed: ok"
+      - name: Smoke test
+        if: steps.deploy.outputs.host != ''
+        run: |
+          sleep 10
+          R=$(node tools/smoke.mjs "https://${{ steps.deploy.outputs.host }}" 2>&1 | tail -c 400 | tr '\n' ' ')
+          echo "::warning::RESULT smoke: $R"
+
   build:
+    needs: server
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
+      - name: Gắn máy chủ riêng vào app
+        if: needs.server.outputs.host != ''
+        run: sed -i "s/__GOIAN_SERVER__/${{ needs.server.outputs.host }}/" app/src/main/assets/core.js
       - name: Build APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           gradle :app:assembleRelease --no-daemon --stacktrace
-
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk GoiAn.apk
-
       - uses: actions/upload-artifact@v4
         with:
           name: GoiAn-apk
           path: GoiAn.apk
-
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.${{ github.run_number }}
-          name: Gọi Ẩn v1.2.${{ github.run_number }}
+          tag_name: v2.0.${{ github.run_number }}
+          name: Gọi Ẩn v2.0.${{ github.run_number }}
           make_latest: true
           files: GoiAn.apk
           body: |
             Gọi Ẩn — nhắn tin, gọi thoại, gọi video ẩn danh bằng số ảo, không lưu dữ liệu.
             Tải file **GoiAn.apk** bên dưới và cài lên điện thoại Android (7.0 trở lên).
+
+  e2e:
+    needs: server
+    if: needs.server.outputs.host != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: cd tools && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - run: |
+          cd tools
+          R=$(node e2e.mjs "${{ needs.server.outputs.host }}" ../app/src/main/assets 2>&1 | tail -c 600 | tr '\n' ' ')
+          echo "::warning::RESULT e2e: $R"

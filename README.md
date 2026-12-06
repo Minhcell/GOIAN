@@ -5,7 +5,7 @@ App Android nhắn tin, gọi thoại, gọi video, gửi ảnh/file **ẩn danh
 **Tải APK:** https://github.com/Minhcell/GOIAN/releases/latest/download/GoiAn.apk
 
 ## Cách dùng
-1. Mở app → app tự tạo **số ảo 10 số** cho bạn.
+1. Mở app → app tự tạo **số ảo 16 ký tự** (xem trong ⚙️ Cài đặt).
 2. Gửi số ảo cho người kia (bấm *Sao chép*).
 3. Nhập số ảo của người kia → **Nhắn tin / Gọi / Video**.
 4. Xong việc: bấm **⏻ Thoát & xóa** → toàn bộ dữ liệu trong RAM bị xóa, app tắt hẳn.
@@ -21,3 +21,8 @@ App Android nhắn tin, gọi thoại, gọi video, gửi ảnh/file **ẩn danh
 ## Giới hạn
 - Hai bên phải **đang mở app** (hoặc app đang chạy nền) mới liên lạc được; không có "tin nhắn chờ" vì không máy chủ nào lưu tin.
 - Hai máy 4G khác nhà mạng đôi khi cần TURN: app có sẵn TURN miễn phí; nếu hay gọi không được, đăng ký TURN miễn phí ở metered.ca rồi nhập trong Cài đặt.
+
+## Máy chủ riêng (Cloudflare, miễn phí)
+Thư mục `server/` là tổng đài + cấp TURN chạy trên Cloudflare Workers. Workflow tự deploy khi repo có 4 secret:
+`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `TURN_KEY_ID`, `TURN_KEY_API_TOKEN`.
+Máy chủ chỉ thấy mã băm của số ảo, không ghi log, không lưu tin.
