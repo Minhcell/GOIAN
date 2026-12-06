@@ -135,26 +135,25 @@ async function persistIdentity() {
 async function signText(t) { return b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, S.keys.privateKey, enc.encode(t))); }
 
 /* ---------------- máy chủ chuyển tiếp ---------------- */
+// Link lấy TURN gắn sẵn trong app (người dùng không phải cài). Để trống = không có TURN riêng.
+const BUILTIN_TURN_API = '';
+async function fetchTurnList(url) {
+  const r = await Promise.race([fetch(url, { cache: 'no-store' }), sleep(6000).then(() => { throw new Error('timeout'); })]);
+  const arr = await r.json();
+  return Array.isArray(arr) ? arr.filter(x => x && x.urls) : [];
+}
 async function iceServers() {
   const list = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
   if (S.set.turnUrl && S.set.turnUser) {
     const urls = S.set.turnUrl.split(/[\s,]+/).filter(Boolean);
     list.push({ urls, username: S.set.turnUser, credential: S.set.turnPass });
   }
-  if (S.set.turnApi) {
-    try {
-      const r = await Promise.race([fetch(S.set.turnApi, { cache: 'no-store' }), sleep(6000).then(() => { throw new Error('timeout'); })]);
-      const arr = await r.json();
-      if (Array.isArray(arr)) arr.forEach(x => x && x.urls && list.push(x));
-    } catch (e) { toast('Không lấy được TURN từ link đã nhập'); }
+  for (const u of [S.set.turnApi, BUILTIN_TURN_API]) {
+    if (!u) continue;
+    try { (await fetchTurnList(u)).forEach(x => list.push(x)); }
+    catch (e) { if (u === S.set.turnApi) toast('Không lấy được TURN từ link đã nhập'); }
   }
-  // TURN miễn phí công khai của Open Relay Project (xác thực theo thời gian)
-  try {
-    const user = (Math.floor(Date.now() / 1000) + 24 * 3600) + ':goian';
-    const key = await crypto.subtle.importKey('raw', enc.encode('openrelayprojectsecret'), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-    const cred = b64(await crypto.subtle.sign('HMAC', key, enc.encode(user)));
-    list.push({ urls: ['turn:staticauth.openrelay.metered.ca:80', 'turn:staticauth.openrelay.metered.ca:443', 'turn:staticauth.openrelay.metered.ca:443?transport=tcp', 'turns:staticauth.openrelay.metered.ca:443?transport=tcp'], username: user, credential: cred });
-  } catch (e) { }
+  S.hasTurn = list.length > 1;
   return list;
 }
 
@@ -165,6 +164,7 @@ async function startPeer() {
   const ice = await iceServers();
   const p = new Peer(PREFIX + S.myNum, Object.assign({ debug: 0, config: { iceServers: ice, sdpSemantics: 'unified-plan' } }, window.GOIAN_SRV || {}));
   S.peer = p;
+  hookRelay(p);
   p.on('open', () => { S.online = true; setMyStatus('on', 'Trực tuyến · sẵn sàng nghe gọi'); });
   p.on('connection', c => { if (S.peer === p) acceptIncomingConn(c); });
   p.on('call', mc => { if (S.peer === p) onIncomingCall(mc); });
@@ -181,9 +181,14 @@ async function startPeer() {
       const m = /goian-v1-(\d+)/.exec(e.message || '');
       const num = m ? m[1] : '';
       const c = num && S.contacts.get(num);
-      if (c) { c.connecting = false; c.waiters.splice(0).forEach(f => f(false)); }
-      toast(num ? fmtNum(num) + ' hiện không trực tuyến' : 'Số này hiện không trực tuyến');
-      if (S.call && S.call.c.num === num) endCall('Người kia không trực tuyến');
+      if (c) {
+        if (c.rl && !linkReady(c.rl)) dropRelay(c);
+        if (!ready(c)) {
+          c.connecting = false; c.waiters.splice(0).forEach(f => { clearTimeout(f.__t); f(false); });
+          toast(fmtNum(num) + ' hiện không trực tuyến');
+          if (S.call && S.call.c === c) endCall('Người kia không trực tuyến');
+        }
+      }
       render();
     } else if (t === 'unavailable-id') {
       if (S.set.keep) { setMyStatus('off', 'Số này đang mở ở máy khác. Thử lại sau…'); setTimeout(() => S.peer === p && startPeer(), 8000); }
@@ -201,48 +206,119 @@ function setMyStatus(cls, t) { $('mydot').className = 'dot ' + cls; $('mystat').
 function showMyNum() { $('mynum').textContent = fmtNum(S.myNum); $('mySafety').textContent = S.mySafety; }
 window.addEventListener('online', () => { if (S.peer && (S.peer.disconnected || S.peer.destroyed)) startPeer(); });
 
+/* ---------------- đường chuyển tiếp qua tổng đài (khi 2 máy không nối thẳng được) ----------------
+   Gói tin đi qua máy chủ tổng đài nhưng được mã hóa AES-256-GCM bằng khóa ECDH chỉ 2 máy biết.
+   Máy chủ không đọc được, không lưu lại. */
+const RELAY_CID = 'goian-relay';
+const RELAY_CHUNK = 24 * 1024;
+const RELAY_MAX_FILE = 8 * 1024 * 1024;
+class RelayLink {
+  constructor(num, out) { this.num = num; this.peer = PREFIX + num; this.relay = true; this.open = true; this._out = out; this.sid = rid(6); this.rsid = ''; this.h = {}; }
+  on(e, f) { (this.h[e] = this.h[e] || []).push(f); }
+  emit(e, a) { (this.h[e] || []).forEach(f => { try { f(a); } catch (er) { console.warn(er); } }); }
+  send(o) { return relayWire(this.num, { s: this.sid, d: o }); }
+  close() { if (!this.open) return; this.open = false; relayWire(this.num, { s: this.sid, bye: 1 }); this.emit('close'); }
+}
+function relayWire(num, env) {
+  const p = S.peer;
+  if (!p || !p.socket || !S.online) return false;
+  try { p.socket.send({ type: 'CANDIDATE', dst: PREFIX + num, payload: { connectionId: RELAY_CID, type: 'data', gr: env } }); return true; }
+  catch (e) { return false; }
+}
+function hookRelay(p) {
+  if (!p.socket || !p.socket.on) return;
+  p.socket.on('message', m => {
+    if (S.peer !== p || !m || m.type !== 'CANDIDATE' || !m.payload || !m.payload.gr) return;
+    try { p._lostMessages && p._lostMessages.delete(RELAY_CID); } catch (e) { }
+    const src = String(m.src || '');
+    if (!src.startsWith(PREFIX)) return;
+    onRelayEnvelope(src.slice(PREFIX.length), m.payload.gr);
+  });
+}
+function onRelayEnvelope(num, env) {
+  if (!/^0\d{9}$/.test(num) || num === S.myNum || !env || typeof env !== 'object') return;
+  let c = S.contacts.get(num);
+  if (env.bye) { if (c && c.rl && c.rl.rsid === env.s) dropRelay(c); return; }
+  if (!c || !c.rl) {
+    if (S.set.onlyKnown && !(c && c.known)) return;
+    c = contact(num);
+    setupLink(c, new RelayLink(num, false));
+  }
+  const rl = c.rl;
+  if (rl.rsid && env.s !== rl.rsid) {
+    // máy kia vừa mở lại app → xác thực lại từ đầu
+    rl.verified = rl.peerOk = false; rl.key = null; rl._chal = rid(16); rl.dh = null;
+    rl.rsid = env.s; sendChal(rl); render();
+  }
+  rl.rsid = env.s;
+  onData(c, rl, env.d).catch(er => console.warn(er));
+}
+function dropRelay(c) { const rl = c.rl; if (!rl) return; c.rl = null; rl.open = false; rl.emit('close'); }
+
+async function encObj(link, o) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, link.key, enc.encode(JSON.stringify(o)));
+  return { t: 'enc', iv: b64(iv), ct: b64(ct) };
+}
+async function decObj(link, d) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(d.iv) }, link.key, unb64(d.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
 /* ---------------- danh bạ tạm (RAM) ---------------- */
 function contact(num) {
   let c = S.contacts.get(num);
   if (!c) {
-    c = { num, alias: '', conn: null, verified: false, peerOk: false, pub: null, safety: '', msgs: [], unread: 0, queue: [], waiters: [], connecting: false, known: false, last: Date.now() };
+    c = { num, alias: '', conn: null, rl: null, pub: null, safety: '', msgs: [], unread: 0, queue: [], waiters: [], connecting: false, known: false, last: Date.now(), parts: {} };
     S.contacts.set(num, c);
   }
   return c;
 }
-const ready = c => !!(c.conn && c.conn.open && c.verified && c.peerOk);
+const linkReady = l => !!(l && l.open && l.verified && l.peerOk && (!l.relay || l.key));
+const ready = c => linkReady(c.conn) || linkReady(c.rl);
+const direct = c => linkReady(c.conn);
 
 function acceptIncomingConn(conn) {
   const num = conn.peer.startsWith(PREFIX) ? conn.peer.slice(PREFIX.length) : '';
   if (!/^0\d{9}$/.test(num) || num === S.myNum) { conn.close(); return; }
   const exist = S.contacts.get(num);
   if (S.set.onlyKnown && !(exist && exist.known)) { setTimeout(() => conn.close(), 300); return; }
-  setupConn(contact(num), conn, false);
+  setupLink(contact(num), conn, false);
 }
 
-function setupConn(c, conn, outgoing) {
-  conn._out = outgoing;
-  conn._chal = rid(16);
-  // Hai bên cùng gọi nhau một lúc: giữ kết nối do số nhỏ hơn khởi tạo
-  if (c.conn && c.conn !== conn && c.conn.open) {
+function sendChal(link) { try { link.send({ t: 'chal', n: link._chal }); } catch (e) { } }
+
+function setupLink(c, link, outgoing) {
+  link._out = outgoing;
+  link._chal = rid(16);
+  link.verified = false; link.peerOk = false;
+  if (link.relay) {
+    c.rl = link;
+    link.on('close', () => { if (c.rl === link) c.rl = null; afterLinkLoss(c); });
+    sendChal(link);
+    render();
+    return;
+  }
+  // Hai bên cùng nối nhau một lúc: giữ kết nối do số nhỏ hơn khởi tạo
+  if (c.conn && c.conn !== link && c.conn.open) {
     const initOld = c.conn._out ? S.myNum : c.num;
     const initNew = outgoing ? S.myNum : c.num;
-    const keepNew = initNew < initOld;
-    if (!keepNew) { setTimeout(() => { try { conn.close(); } catch (e) { } }, 1500); return; }
+    if (!(initNew < initOld)) { setTimeout(() => { try { link.close(); } catch (e) { } }, 1500); return; }
     const old = c.conn; c.conn = null; setTimeout(() => { try { old.close(); } catch (e) { } }, 1500);
   }
-  c.conn = conn; c.verified = false; c.peerOk = false;
-  const hello = () => { try { conn.send({ t: 'chal', n: conn._chal }); } catch (e) { } };
-  conn.on('open', hello);
-  if (conn.open) hello();
-  conn.on('data', d => onData(c, conn, d).catch(err => console.warn(err)));
-  conn.on('close', () => {
-    if (c.conn !== conn) return;
-    c.conn = null; c.verified = false; c.peerOk = false; c.connecting = false;
+  c.conn = link;
+  link.on('open', () => sendChal(link));
+  if (link.open) sendChal(link);
+  link.on('data', d => onData(c, link, d).catch(err => console.warn(err)));
+  link.on('close', () => { if (c.conn !== link) return; c.conn = null; afterLinkLoss(c); });
+  link.on('error', () => { });
+  render();
+}
+function afterLinkLoss(c) {
+  if (!ready(c)) {
+    c.connecting = false;
     if (S.call && S.call.c === c && S.call.state !== 'ended') endCall('Mất kết nối với người kia');
-    render();
-  });
-  conn.on('error', () => { });
+  }
   render();
 }
 
@@ -251,20 +327,19 @@ function ensureConn(c, timeout = 20000) {
     if (ready(c)) return resolve(true);
     if (!S.peer || !S.online) { toast('Chưa kết nối được tổng đài, kiểm tra mạng'); return resolve(false); }
     c.waiters.push(resolve);
-    const t = setTimeout(() => {
+    resolve.__t = setTimeout(() => {
       const i = c.waiters.indexOf(resolve);
       if (i >= 0) { c.waiters.splice(i, 1); resolve(false); }
-      if (!ready(c)) {
-        c.connecting = false; render();
-        if (c.conn && !c.conn.open) toast('Không nối được với máy kia. Thử lại hoặc đổi sang mạng khác (4G).', 4500);
-      }
+      if (!ready(c)) { c.connecting = false; render(); toast('Không nối được với ' + fmtNum(c.num) + '. Người kia cần đang mở app.', 4000); }
     }, timeout);
-    resolve.__t = t;
-    if (!c.conn || !c.conn.open) {
-      if (c.connecting && c.conn) return;
-      c.connecting = true;
+    c.connecting = true;
+    // đường chuyển tiếp qua tổng đài: luôn mở ngay để tin nhắn đi được trong vài giây
+    if (!c.rl || !c.rl.open) setupLink(c, new RelayLink(c.num, true));
+    else if (!linkReady(c.rl)) sendChal(c.rl);
+    // đường đi thẳng (nhanh hơn, cần cho cuộc gọi)
+    if (!c.conn || (!c.conn.open && !c.conn._pending)) {
       const conn = S.peer.connect(PREFIX + c.num, { reliable: true, serialization: 'binary' });
-      if (conn) setupConn(c, conn, true);
+      if (conn) { conn._pending = true; conn.on('open', () => conn._pending = false); setTimeout(() => conn._pending = false, 20000); setupLink(c, conn, true); }
     }
     render();
   });
@@ -277,7 +352,23 @@ function flushReady(c) {
   q.forEach(o => rawSend(c, o));
   render();
 }
-function rawSend(c, o) { try { c.conn.send(o); return true; } catch (e) { return false; } }
+async function rawSend(c, o) {
+  if (direct(c)) { try { c.conn.send(o); return true; } catch (e) { } }
+  const rl = c.rl;
+  if (!linkReady(rl)) return false;
+  if (o.t === 'file') {
+    if (o.size > RELAY_MAX_FILE) { toast('Mạng hai bên không nối thẳng được: chỉ gửi được file dưới 8 MB'); return false; }
+    const bytes = new Uint8Array(o.data);
+    const n = Math.max(1, Math.ceil(bytes.length / RELAY_CHUNK));
+    for (let i = 0; i < n; i++) {
+      const part = { t: 'fpart', id: o.id, i, n, name: o.name, mime: o.mime, size: o.size, ttl: o.ttl, b: b64(bytes.subarray(i * RELAY_CHUNK, (i + 1) * RELAY_CHUNK)) };
+      if (!rl.send(await encObj(rl, part))) return false;
+      if (i % 8 === 7) await sleep(40);
+    }
+    return true;
+  }
+  return rl.send(await encObj(rl, o));
+}
 async function sendTo(c, o) {
   if (ready(c)) return rawSend(c, o);
   c.queue.push(o);
@@ -285,14 +376,16 @@ async function sendTo(c, o) {
 }
 
 /* ---------------- xử lý dữ liệu đến ---------------- */
-async function onData(c, conn, d) {
+async function onData(c, link, d) {
   if (!d || typeof d !== 'object') return;
-  if (c.conn !== conn) return;
+  if (link !== c.conn && link !== c.rl) return;
   switch (d.t) {
     case 'chal': {
       if (typeof d.n !== 'string' || d.n.length > 64) return;
-      const sig = await signText(d.n + '|' + S.myNum + '|' + c.num);
-      rawSend(c, { t: 'auth', pub: b64(S.pubRaw), sig });
+      if (!link.dh) link.dh = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+      const dh = b64(await crypto.subtle.exportKey('raw', link.dh.publicKey));
+      const sig = await signText(d.n + '|' + S.myNum + '|' + c.num + '|' + dh);
+      link.send({ t: 'auth', pub: b64(S.pubRaw), dh, sig });
       return;
     }
     case 'auth': {
@@ -300,26 +393,35 @@ async function onData(c, conn, d) {
         const raw = unb64(d.pub);
         if ((await numFromPub(raw)) !== c.num) throw new Error('num');
         const key = await crypto.subtle.importKey('raw', raw, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64(d.sig), enc.encode(conn._chal + '|' + c.num + '|' + S.myNum));
+        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64(d.sig), enc.encode(link._chal + '|' + c.num + '|' + S.myNum + '|' + d.dh));
         if (!ok) throw new Error('sig');
+        if (!link.dh) link.dh = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+        const theirDh = await crypto.subtle.importKey('raw', unb64(d.dh), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+        link.key = await crypto.subtle.deriveKey({ name: 'ECDH', public: theirDh }, link.dh.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
         if (c.pub && c.pub !== d.pub) sysMsg(c, '⚠️ Khóa của số này đã thay đổi (họ đã đổi máy hoặc cài lại app). Hãy so lại mã an toàn.');
-        c.pub = d.pub; c.verified = true;
+        c.pub = d.pub; link.verified = true;
         c.safety = await safetyPair(b64(S.pubRaw), d.pub);
-        rawSend(c, { t: 'ok' });
+        link.send({ t: 'ok' });
         flushReady(c);
       } catch (e) {
         toast('⚠️ Kết nối từ ' + fmtNum(c.num) + ' không xác thực được — đã chặn');
-        try { conn.close(); } catch (er) { }
+        if (link.relay) dropRelay(c); else { try { link.close(); } catch (er) { } }
       }
       return;
     }
-    case 'ok': c.peerOk = true; flushReady(c); return;
+    case 'ok': link.peerOk = true; flushReady(c); return;
   }
-  if (!c.verified) return; // chưa xác thực thì bỏ qua mọi thứ khác
+  if (!link.verified) return; // chưa xác thực thì bỏ qua mọi thứ khác
+  if (d.t === 'enc') {
+    if (!link.key) return;
+    try { d = await decObj(link, d); } catch (e) { return; }
+    if (!d || typeof d !== 'object') return;
+  } else if (link.relay) return; // qua tổng đài thì bắt buộc phải mã hóa
   c.last = Date.now();
   switch (d.t) {
     case 'msg': {
       if (typeof d.text !== 'string') return;
+      if (c.msgs.some(x => x.id === String(d.id))) { rawSend(c, { t: 'ack', id: String(d.id) }); return; }
       const m = { id: String(d.id), from: 'them', text: d.text.slice(0, 20000), ts: Date.now(), ttl: +d.ttl || 0 };
       addMsg(c, m);
       rawSend(c, { t: 'ack', id: m.id });
@@ -328,14 +430,18 @@ async function onData(c, conn, d) {
     }
     case 'file': {
       if (!(d.data instanceof ArrayBuffer) && !(d.data && d.data.byteLength !== undefined)) return;
-      const blob = new Blob([d.data], { type: String(d.mime || 'application/octet-stream') });
-      const m = { id: String(d.id), from: 'them', file: { name: String(d.name || 'file'), mime: blob.type, size: blob.size, url: URL.createObjectURL(blob), blob }, ts: Date.now(), ttl: +d.ttl || 0 };
-      addMsg(c, m);
-      rawSend(c, { t: 'ack', id: m.id });
-      notifyMsg(c, '📎 ' + m.file.name);
+      gotFile(c, d.id, d.name, d.mime, d.data, d.ttl);
       return;
     }
-    case 'ack': { const m = c.msgs.find(x => x.id === d.id); if (m) { m.ok = true; if (S.cur === c) renderMsgs(); } return; }
+    case 'fpart': {
+      const id = String(d.id), n = Math.min(+d.n || 0, 1000), i = +d.i;
+      if (!(n > 0) || !(i >= 0 && i < n)) return;
+      const P = c.parts[id] || (c.parts[id] = { got: 0, arr: new Array(n), t: setTimeout(() => delete c.parts[id], 120000) });
+      if (!P.arr[i]) { P.arr[i] = unb64(String(d.b)); P.got++; }
+      if (P.got === n) { clearTimeout(P.t); delete c.parts[id]; gotFile(c, id, d.name, d.mime, new Blob(P.arr), d.ttl); }
+      return;
+    }
+    case 'ack': { const m = c.msgs.find(x => x.id === d.id); if (m) { m.ok = true; m.fail = false; if (S.cur === c) renderMsgs(); } return; }
     case 'del': delMsg(c, String(d.id)); return;
     case 'clear': clearChat(c, false); sysMsg(c, 'Người kia đã xóa cuộc trò chuyện ở cả hai máy'); return;
     case 'reject': if (S.call && S.call.c === c) endCall('Người kia từ chối cuộc gọi'); return;
@@ -343,6 +449,15 @@ async function onData(c, conn, d) {
     case 'hangup': if (S.call && S.call.c === c) endCall('Cuộc gọi đã kết thúc'); return;
     case 'cam': if (S.call && S.call.c === c) { S.call.remoteCam = !!d.on; updateCallUI(); } return;
   }
+}
+function gotFile(c, id, name, mime, data, ttl) {
+  id = String(id);
+  if (c.msgs.some(x => x.id === id)) return;
+  const blob = data instanceof Blob ? new Blob([data], { type: String(mime || 'application/octet-stream') }) : new Blob([data], { type: String(mime || 'application/octet-stream') });
+  const m = { id, from: 'them', file: { name: String(name || 'file'), mime: blob.type, size: blob.size, url: URL.createObjectURL(blob), blob }, ts: Date.now(), ttl: +ttl || 0 };
+  addMsg(c, m);
+  rawSend(c, { t: 'ack', id });
+  notifyMsg(c, '📎 ' + m.file.name);
 }
 
 /* ---------------- tin nhắn ---------------- */
@@ -432,7 +547,7 @@ function renderChatHead() {
   $('cname').textContent = c.alias || fmtNum(c.num);
   const r = ready(c);
   $('cdot').className = 'dot ' + (r ? 'on' : (c.connecting ? 'wait' : ''));
-  $('cstat').textContent = r ? '✅ Đã xác thực · mã hóa đầu-cuối' : (c.connecting ? 'Đang kết nối…' : 'Chưa kết nối (sẽ kết nối khi gửi)');
+  $('cstat').textContent = r ? (direct(c) ? '✅ Đã xác thực · mã hóa đầu-cuối · nối thẳng' : '✅ Đã xác thực · mã hóa đầu-cuối · qua tổng đài') : (c.connecting ? 'Đang kết nối…' : 'Chưa kết nối (sẽ kết nối khi gửi)');
 }
 function renderMsgs() {
   const c = S.cur; if (!c) return;
@@ -545,7 +660,11 @@ function saveTurn() {
 }
 
 function closeAllConns() {
-  S.contacts.forEach(c => { if (c.conn) { try { c.conn.close(); } catch (e) { } } c.conn = null; c.verified = c.peerOk = false; });
+  S.contacts.forEach(c => {
+    if (c.conn) { try { c.conn.close(); } catch (e) { } }
+    if (c.rl) { try { c.rl.close(); } catch (e) { } }
+    c.conn = null; c.rl = null;
+  });
 }
 function confirmNewNumber() {
   if (S.call) { toast('Đang trong cuộc gọi'); return; }
@@ -622,6 +741,9 @@ async function startCall(video) {
   const ok = await ensureConn(c, 20000);
   if (!S.call || S.call.c !== c) return;
   if (!ok) { endCall('Không kết nối được. Người kia cần đang mở app (hoặc app đang chạy nền).'); return; }
+  // đợi thêm một chút cho đường đi thẳng (cuộc gọi cần đường này hoặc TURN)
+  for (let i = 0; i < 16 && !direct(c) && S.call && S.call.c === c; i++) await sleep(500);
+  if (!S.call || S.call.c !== c) return;
   S.call.state = 'ringing'; updateCallUI(); ring('out');
   const mc = S.peer.call(PREFIX + c.num, stream, { metadata: { video } });
   if (!mc) { endCall('Không gọi được'); return; }
@@ -629,6 +751,10 @@ async function startCall(video) {
   S.call.noAnswer = setTimeout(() => { if (S.call && S.call.mc === mc && S.call.state === 'ringing') { sendTo(c, { t: 'hangup' }); endCall('Không có người nghe máy'); } }, 45000);
 }
 
+function noMediaMsg() {
+  return S.hasTurn ? 'Hai máy không nối được đường truyền tiếng. Thử lại sau.'
+    : 'Mạng hai bên chặn gọi trực tiếp (thường gặp khi 1 máy dùng 4G). Tin nhắn vẫn gửi được bình thường.';
+}
 function setCallActive() {
   const call = S.call; if (!call || call.state === 'active') return;
   clearTimeout(call.linkT);
@@ -655,7 +781,7 @@ function wireMedia(mc) {
       S.call.linkT = setTimeout(() => {
         if (S.call && S.call.mc === mc && S.call.state === 'linking') {
           sendTo(S.call.c, { t: 'hangup' });
-          endCall('Hai máy không nối được đường truyền tiếng. Thử lại hoặc đổi sang mạng khác (4G).');
+          endCall(noMediaMsg());
         }
       }, 25000);
     }
@@ -670,7 +796,7 @@ function wireMedia(mc) {
       const st = pc.iceConnectionState;
       if (st === 'disconnected') { S.call.weak = true; updateCallUI(); }
       else if (st === 'connected' || st === 'completed') { S.call.weak = false; if (S.call.remote) setCallActive(); updateCallUI(); }
-      else if (st === 'failed') endCall('Mạng hai bên không nối được với nhau. Thử lại hoặc đổi sang mạng khác (4G).');
+      else if (st === 'failed') endCall(noMediaMsg());
     };
     pc.addEventListener('iceconnectionstatechange', onIce);
     pc.addEventListener('connectionstatechange', onIce);
