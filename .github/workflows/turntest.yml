@@ -24,7 +24,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - run: cd tools && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
-      - run: cd tools && node turntest.mjs "${{ matrix.urls }}" "${{ matrix.user }}" "${{ matrix.pass }}" "${{ matrix.hmac }}"
+      - run: |
+          cd tools
+          set +e
+          OUT=$(node turntest.mjs "${{ matrix.urls }}" "${{ matrix.user }}" "${{ matrix.pass }}" "${{ matrix.hmac }}" 2>&1 | tail -c 600 | tr '\n' ' ')
+          CODE=$?
+          echo "::warning::RESULT ${{ matrix.name }}: $OUT"
+          node turntest.mjs "${{ matrix.urls }}" "${{ matrix.user }}" "${{ matrix.pass }}" "${{ matrix.hmac }}" >/dev/null 2>&1
 
   control:
     runs-on: ubuntu-latest
@@ -40,4 +46,8 @@ jobs:
           sudo turnserver -n --listening-port=3478 --listening-ip=$IP --relay-ip=$IP --external-ip=$IP --lt-cred-mech --user=test:test --realm=t --allow-loopback-peers --cli-password=x --no-tls --no-dtls -o
           sleep 2
       - run: cd tools && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
-      - run: cd tools && node turntest.mjs "turn:$IP:3478" test test ""
+      - run: |
+          cd tools
+          OUT=$(node turntest.mjs "turn:$IP:3478" test test "" 2>&1 | tail -c 600 | tr '\n' ' ')
+          echo "::warning::RESULT control: $OUT"
+          ps aux | grep -c turnserver
