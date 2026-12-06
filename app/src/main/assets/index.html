@@ -175,16 +175,17 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <div class="safety" id="mySafety">—</div>
       <div class="note" style="text-align:left">Đọc mã này cho người kia so sánh (qua cuộc gọi). Nếu trùng khớp với mã họ thấy trong mục thông tin trò chuyện thì không có ai đứng giữa nghe lén.</div>
     </div>
-    <div class="card">
-      <div class="lbl">Máy chủ chuyển tiếp TURN riêng (không bắt buộc)</div>
-      <div class="note" style="text-align:left;padding:0 0 8px">Khi hai máy dùng 4G khác nhà mạng không nối thẳng được, app dùng máy chủ chuyển tiếp miễn phí mặc định. Máy chủ này chỉ chuyển gói đã mã hóa, không giải mã được. Nếu hay gọi không được, đăng ký TURN miễn phí tại metered.ca rồi nhập vào đây.</div>
+    <details class="card">
+      <summary style="color:var(--mut);padding:2px 0">Nâng cao (không cần cài)</summary>
+      <div class="lbl" style="margin-top:10px">Máy chủ chuyển tiếp TURN riêng</div>
+      <div class="note" style="text-align:left;padding:0 0 8px">Bình thường không cần nhập gì. Chỉ dùng khi một mạng nào đó chặn hẳn kết nối trực tiếp giữa hai máy.</div>
       <input id="turnApi" placeholder="Link lấy TURN (https://….metered.live/api/v1/turn/credentials?apiKey=…)" style="margin-bottom:8px">
       <div class="note" style="text-align:left;padding:0 0 8px">Hoặc nhập thủ công:</div>
       <input id="turnUrl" placeholder="turn:standard.relay.metered.ca:80" style="margin-bottom:8px">
       <input id="turnUser" placeholder="Username" style="margin-bottom:8px">
       <input id="turnPass" placeholder="Password / Credential" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu & kết nối lại</button>
-    </div>
+    </details>
   </div>
 </div>
 

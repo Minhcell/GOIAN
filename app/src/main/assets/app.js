@@ -256,7 +256,7 @@ function ensureConn(c, timeout = 20000) {
       if (i >= 0) { c.waiters.splice(i, 1); resolve(false); }
       if (!ready(c)) {
         c.connecting = false; render();
-        if (c.conn && !c.conn.open) toast('Không nối thẳng được với máy kia. Nếu vẫn lỗi: Cài đặt → nhập link TURN.', 4500);
+        if (c.conn && !c.conn.open) toast('Không nối được với máy kia. Thử lại hoặc đổi sang mạng khác (4G).', 4500);
       }
     }, timeout);
     resolve.__t = t;
@@ -655,7 +655,7 @@ function wireMedia(mc) {
       S.call.linkT = setTimeout(() => {
         if (S.call && S.call.mc === mc && S.call.state === 'linking') {
           sendTo(S.call.c, { t: 'hangup' });
-          endCall('Hai máy không nối được đường truyền tiếng. Thử lại, hoặc Cài đặt → nhập link TURN.');
+          endCall('Hai máy không nối được đường truyền tiếng. Thử lại hoặc đổi sang mạng khác (4G).');
         }
       }, 25000);
     }
@@ -670,7 +670,7 @@ function wireMedia(mc) {
       const st = pc.iceConnectionState;
       if (st === 'disconnected') { S.call.weak = true; updateCallUI(); }
       else if (st === 'connected' || st === 'completed') { S.call.weak = false; if (S.call.remote) setCallActive(); updateCallUI(); }
-      else if (st === 'failed') endCall('Mạng hai bên không nối được với nhau (thử dùng TURN riêng trong Cài đặt)');
+      else if (st === 'failed') endCall('Mạng hai bên không nối được với nhau. Thử lại hoặc đổi sang mạng khác (4G).');
     };
     pc.addEventListener('iceconnectionstatechange', onIce);
     pc.addEventListener('connectionstatechange', onIce);
