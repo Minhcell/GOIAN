@@ -117,7 +117,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
     <div class="lbl" style="padding:0 4px">Cuộc trò chuyện (chỉ trong phiên này)</div>
     <div id="list"></div>
     <div class="note">Tin nhắn, cuộc gọi, ảnh/file chỉ nằm trong RAM và đi thẳng giữa hai máy, được mã hóa đầu-cuối. Không có máy chủ nào lưu lại. Thoát app hoặc gỡ app là mất hết.</div>
-    <div class="copy">Gọi Ẩn v1.0 · Minhcell</div>
+    <div class="copy">Gọi Ẩn v1.1 · Minhcell</div>
   </div>
 </div>
 
@@ -178,6 +178,8 @@ input:focus,textarea:focus{border-color:var(--ac)}
     <div class="card">
       <div class="lbl">Máy chủ chuyển tiếp TURN riêng (không bắt buộc)</div>
       <div class="note" style="text-align:left;padding:0 0 8px">Khi hai máy dùng 4G khác nhà mạng không nối thẳng được, app dùng máy chủ chuyển tiếp miễn phí mặc định. Máy chủ này chỉ chuyển gói đã mã hóa, không giải mã được. Nếu hay gọi không được, đăng ký TURN miễn phí tại metered.ca rồi nhập vào đây.</div>
+      <input id="turnApi" placeholder="Link lấy TURN (https://….metered.live/api/v1/turn/credentials?apiKey=…)" style="margin-bottom:8px">
+      <div class="note" style="text-align:left;padding:0 0 8px">Hoặc nhập thủ công:</div>
       <input id="turnUrl" placeholder="turn:standard.relay.metered.ca:80" style="margin-bottom:8px">
       <input id="turnUser" placeholder="Username" style="margin-bottom:8px">
       <input id="turnPass" placeholder="Password / Credential" style="margin-bottom:8px">

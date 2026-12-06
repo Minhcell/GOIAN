@@ -16,6 +16,45 @@ const NA = window.Android || {
 };
 const MAX_FILE = 50 * 1024 * 1024;
 
+/* ---- Sửa lỗi cùng mạng Wi-Fi ----
+   WebView giấu IP nội bộ dưới dạng tên "xxxx.local" (mDNS). Trên nhiều điện thoại/router,
+   máy kia không giải được tên này nên 2 máy cùng Wi-Fi không nối thẳng được với nhau.
+   Ở đây gửi thêm bản sao của mỗi ứng viên .local với IP LAN thật của máy. */
+function lanIps() {
+  try {
+    const raw = NA.getLanIps ? NA.getLanIps() : '';
+    return String(raw || '').split(',').map(x => x.trim())
+      .filter(ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip));
+  } catch (e) { return []; }
+}
+function extraCandidates(evt) {
+  const c = evt && evt.candidate;
+  if (!c || !c.candidate) return [];
+  const parts = c.candidate.split(' ');
+  if (parts.length < 8 || parts[7] !== 'host' || !/\.local$/i.test(parts[4])) return [];
+  return lanIps().map(ip => {
+    const q = parts.slice(); q[4] = ip;
+    const obj = { candidate: q.join(' '), sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex, usernameFragment: c.usernameFragment };
+    return { candidate: Object.assign({ toJSON() { return obj; } }, obj) };
+  });
+}
+(function patchPeerConnection() {
+  const PC = window.RTCPeerConnection; if (!PC) return;
+  const d = Object.getOwnPropertyDescriptor(PC.prototype, 'onicecandidate');
+  if (!d || !d.set) return;
+  Object.defineProperty(PC.prototype, 'onicecandidate', {
+    configurable: true, enumerable: d.enumerable,
+    get() { return d.get.call(this); },
+    set(h) {
+      if (typeof h !== 'function') return d.set.call(this, h);
+      d.set.call(this, function (evt) {
+        h.call(this, evt);
+        try { extraCandidates(evt).forEach(e => h.call(this, e)); } catch (er) { }
+      });
+    }
+  });
+})();
+
 const S = {
   set: loadSettings(),
   keys: null, pubRaw: null, myNum: '', mySafety: '',
@@ -43,7 +82,7 @@ let toastT;
 function toast(t, ms = 2600) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => e.style.display = 'none', ms); }
 
 function loadSettings() {
-  const d = { keep: false, ttl: 0, panic: false, onlyKnown: false, turnUrl: '', turnUser: '', turnPass: '' };
+  const d = { keep: false, ttl: 0, panic: false, onlyKnown: false, turnUrl: '', turnUser: '', turnPass: '', turnApi: '' };
   try { return Object.assign(d, JSON.parse(localStorage.getItem('goian_set') || '{}')); } catch (e) { return d; }
 }
 function storeSettings() { try { localStorage.setItem('goian_set', JSON.stringify(S.set)); } catch (e) { } }
@@ -101,6 +140,13 @@ async function iceServers() {
   if (S.set.turnUrl && S.set.turnUser) {
     const urls = S.set.turnUrl.split(/[\s,]+/).filter(Boolean);
     list.push({ urls, username: S.set.turnUser, credential: S.set.turnPass });
+  }
+  if (S.set.turnApi) {
+    try {
+      const r = await Promise.race([fetch(S.set.turnApi, { cache: 'no-store' }), sleep(6000).then(() => { throw new Error('timeout'); })]);
+      const arr = await r.json();
+      if (Array.isArray(arr)) arr.forEach(x => x && x.urls && list.push(x));
+    } catch (e) { toast('Không lấy được TURN từ link đã nhập'); }
   }
   // TURN miễn phí công khai của Open Relay Project (xác thực theo thời gian)
   try {
@@ -208,7 +254,10 @@ function ensureConn(c, timeout = 20000) {
     const t = setTimeout(() => {
       const i = c.waiters.indexOf(resolve);
       if (i >= 0) { c.waiters.splice(i, 1); resolve(false); }
-      if (!ready(c)) { c.connecting = false; render(); }
+      if (!ready(c)) {
+        c.connecting = false; render();
+        if (c.conn && !c.conn.open) toast('Không nối thẳng được với máy kia. Nếu vẫn lỗi: Cài đặt → nhập link TURN.', 4500);
+      }
     }, timeout);
     resolve.__t = t;
     if (!c.conn || !c.conn.open) {
@@ -477,7 +526,7 @@ function openSettings() {
   $('tgPanic').classList.toggle('on', S.set.panic);
   $('tgOnlyKnown').classList.toggle('on', S.set.onlyKnown);
   $('selTtl').value = String(S.set.ttl);
-  $('turnUrl').value = S.set.turnUrl; $('turnUser').value = S.set.turnUser; $('turnPass').value = S.set.turnPass;
+  $('turnApi').value = S.set.turnApi || ''; $('turnUrl').value = S.set.turnUrl; $('turnUser').value = S.set.turnUser; $('turnPass').value = S.set.turnPass;
   show('settings');
 }
 function closeSettings() { show(S.cur ? 'chat' : 'home'); if (S.cur) renderMsgs(); }
@@ -490,7 +539,7 @@ async function toggleKeep() {
   openSettings();
 }
 function saveTurn() {
-  S.set.turnUrl = $('turnUrl').value.trim(); S.set.turnUser = $('turnUser').value.trim(); S.set.turnPass = $('turnPass').value.trim();
+  S.set.turnApi = $('turnApi').value.trim(); S.set.turnUrl = $('turnUrl').value.trim(); S.set.turnUser = $('turnUser').value.trim(); S.set.turnPass = $('turnPass').value.trim();
   storeSettings(); toast('Đã lưu, đang kết nối lại…');
   closeAllConns(); startPeer();
 }
@@ -580,28 +629,53 @@ async function startCall(video) {
   S.call.noAnswer = setTimeout(() => { if (S.call && S.call.mc === mc && S.call.state === 'ringing') { sendTo(c, { t: 'hangup' }); endCall('Không có người nghe máy'); } }, 45000);
 }
 
+function setCallActive() {
+  const call = S.call; if (!call || call.state === 'active') return;
+  clearTimeout(call.linkT);
+  call.state = 'active'; call.start = Date.now();
+  call.timer = setInterval(updateCallUI, 1000);
+  NA.setSpeaker(call.speaker);
+  updateCallUI();
+}
+
 function wireMedia(mc) {
   mc.on('stream', rs => {
     if (!S.call || S.call.mc !== mc) return;
     stopRing(); clearTimeout(S.call.noAnswer);
     S.call.remote = rs;
-    if (S.call.state !== 'active') { S.call.state = 'active'; S.call.start = Date.now(); S.call.timer = setInterval(updateCallUI, 1000); }
     const rv = $('rv'), ra = $('ra');
     if (S.call.video) { rv.srcObject = rs; rv.play().catch(() => { }); }
     else { ra.srcObject = rs; ra.play().catch(() => { }); }
+    const pc = mc.peerConnection;
+    const st = pc && pc.iceConnectionState;
+    if (st === 'connected' || st === 'completed') setCallActive();
+    else if (S.call.state !== 'active') {
+      S.call.state = 'linking';
+      clearTimeout(S.call.linkT);
+      S.call.linkT = setTimeout(() => {
+        if (S.call && S.call.mc === mc && S.call.state === 'linking') {
+          sendTo(S.call.c, { t: 'hangup' });
+          endCall('Hai máy không nối được đường truyền tiếng. Thử lại, hoặc Cài đặt → nhập link TURN.');
+        }
+      }, 25000);
+    }
     updateCallUI();
   });
   mc.on('close', () => { if (S.call && S.call.mc === mc) endCall('Cuộc gọi đã kết thúc'); });
   mc.on('error', () => { if (S.call && S.call.mc === mc) endCall('Lỗi kết nối cuộc gọi'); });
   const watchIce = () => {
     const pc = mc.peerConnection; if (!pc) return setTimeout(watchIce, 300);
-    pc.addEventListener('iceconnectionstatechange', () => {
+    const onIce = () => {
       if (!S.call || S.call.mc !== mc) return;
       const st = pc.iceConnectionState;
       if (st === 'disconnected') { S.call.weak = true; updateCallUI(); }
-      else if (st === 'connected' || st === 'completed') { S.call.weak = false; updateCallUI(); }
+      else if (st === 'connected' || st === 'completed') { S.call.weak = false; if (S.call.remote) setCallActive(); updateCallUI(); }
       else if (st === 'failed') endCall('Mạng hai bên không nối được với nhau (thử dùng TURN riêng trong Cài đặt)');
-    });
+    };
+    pc.addEventListener('iceconnectionstatechange', onIce);
+    pc.addEventListener('connectionstatechange', onIce);
+    onIce();
+    const poll = setInterval(() => { if (!S.call || S.call.mc !== mc) return clearInterval(poll); onIce(); }, 1000);
   };
   watchIce();
 }
@@ -647,7 +721,7 @@ function endCall(reason, silent) {
   const call = S.call; if (!call) return;
   S.call = null;
   call.state = 'ended';
-  stopRing(); clearTimeout(call.noAnswer); clearInterval(call.timer);
+  stopRing(); clearTimeout(call.noAnswer); clearTimeout(call.linkT); clearInterval(call.timer);
   NA.cancelNotify(); NA.setCallMode(false);
   try { call.mc && call.mc.close(); } catch (e) { }
   if (call.stream) call.stream.getTracks().forEach(t => t.stop());
@@ -672,7 +746,7 @@ function updateCallUI() {
   const c = call.c;
   $('callName').textContent = c.alias || fmtNum(c.num);
   const st = {
-    connecting: 'Đang kết nối…', ringing: 'Đang đổ chuông…',
+    connecting: 'Đang kết nối…', ringing: 'Đang đổ chuông…', linking: 'Đang nối đường truyền…',
     incoming: call.video ? '🎥 Cuộc gọi video đến' : '📞 Cuộc gọi thoại đến',
     active: (call.weak ? '⚠️ Mạng yếu · ' : '🔒 ') + dur(Date.now() - (call.start || Date.now()))
   }[call.state] || '';

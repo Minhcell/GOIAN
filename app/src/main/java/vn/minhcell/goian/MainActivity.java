@@ -14,6 +14,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -42,6 +43,10 @@ import androidx.webkit.WebViewAssetLoader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -57,6 +62,7 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> fileCb;
     volatile boolean foreground = true;
     PowerManager.WakeLock callLock;
+    WifiManager.MulticastLock mcLock;
     final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
@@ -70,6 +76,13 @@ public class MainActivity extends Activity {
 
         createChannels();
         askBasicPermissions();
+        // Android mặc định lọc gói multicast → WebView không phân giải được tên mDNS (.local) của máy cùng Wi-Fi
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            mcLock = wm.createMulticastLock("goian");
+            mcLock.setReferenceCounted(false);
+            mcLock.acquire();
+        } catch (Exception ignored) { }
 
         web = new WebView(this);
         setContentView(web);
@@ -279,6 +292,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { if (mcLock != null && mcLock.isHeld()) mcLock.release(); } catch (Exception ignored) { }
         if (web != null) { web.clearCache(true); web.destroy(); }
         deleteDir(getCacheDir());
         super.onDestroy();
@@ -286,6 +300,22 @@ public class MainActivity extends Activity {
 
     class Bridge {
         @JavascriptInterface public boolean isForeground() { return foreground; }
+
+        @JavascriptInterface public String getLanIps() {
+            StringBuilder sb = new StringBuilder();
+            try {
+                for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                    if (!ni.isUp() || ni.isLoopback()) continue;
+                    for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                        if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
+                            if (sb.length() > 0) sb.append(',');
+                            sb.append(a.getHostAddress());
+                        }
+                    }
+                }
+            } catch (Exception ignored) { }
+            return sb.toString();
+        }
 
         @JavascriptInterface public void copy(String t) {
             ui.post(() -> {
