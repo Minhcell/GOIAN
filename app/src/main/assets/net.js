@@ -119,7 +119,7 @@ class RelayLink {
 }
 function relayWire(route, env) {
   const p = S.peer;
-  if (!p || !p.socket || !S.online) return false;
+  if (!SERVER || !p || !p.socket || !S.online) return false;
   try { p.socket.send({ type: 'CANDIDATE', dst: route, payload: { connectionId: RELAY_CID, type: 'data', gr: env } }); return true; }
   catch (e) { return false; }
 }
@@ -231,11 +231,15 @@ function ensureConn(c, timeout = 20000) {
       if (!ready(c)) { c.connecting = false; render(); if (!c.quiet) toast('Không nối được với ' + nameOf(c) + '. Người kia cần đang mở app.', 4000); }
     }, timeout);
     c.connecting = true;
-    if (!c.rl || !c.rl.open) setupLink(c, new RelayLink(c.route, true));
-    else if (!linkReady(c.rl)) sendChal(c.rl);
+    // Đường chuyển tiếp qua tổng đài chỉ dùng với máy chủ riêng (tổng đài công cộng PeerJS ngắt kết nối nếu gửi gói lạ)
+    if (SERVER) {
+      if (!c.rl || !c.rl.open) setupLink(c, new RelayLink(c.route, true));
+      else if (!linkReady(c.rl)) sendChal(c.rl);
+    }
+    if (c.conn && !c.conn.open && c.conn._pending && Date.now() - (c.conn._t0 || 0) > 12000) { try { c.conn.close(); } catch (e) { } c.conn = null; }
     if (!c.conn || (!c.conn.open && !c.conn._pending)) {
       const conn = S.peer.connect(c.route, { reliable: true, serialization: 'binary' });
-      if (conn) { conn._pending = true; conn.on('open', () => conn._pending = false); setTimeout(() => conn._pending = false, 20000); setupLink(c, conn, true); }
+      if (conn) { conn._pending = true; conn._t0 = Date.now(); conn.on('open', () => conn._pending = false); setTimeout(() => conn._pending = false, 20000); setupLink(c, conn, true); }
     }
     render();
   });
@@ -367,3 +371,11 @@ function gotFile(c, id, name, mime, data, ttl) {
   rawSend(c, { t: 'ack', id });
   notifyMsg(c);
 }
+
+/* Gọi định kỳ từ Android khi app chạy nền: giữ kết nối tổng đài sống */
+window.keepAlive = function () {
+  const p = S.peer;
+  if (!p || p.destroyed) { startPeer(); return; }
+  if (p.disconnected) { try { p.reconnect(); } catch (e) { startPeer(); } return; }
+  try { p.socket.send({ type: 'HEARTBEAT' }); } catch (e) { }
+};

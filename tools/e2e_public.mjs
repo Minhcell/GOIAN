@@ -12,17 +12,6 @@ try {
   out.push('online=' + await A.evaluate(() => S.online) + '/' + await B.evaluate(() => S.online), 'hasTurn=' + await A.evaluate(() => S.hasTurn), 'relayPolicy=' + await A.evaluate(() => S.relayPolicy));
   for (const [n, P] of [['A', A], ['B', B]]) await P.evaluate(n => { window.__log = []; S.peer.socket.on('message', m => window.__log.push('in:' + m.type + (m.src ? ':' + m.src.slice(0, 5) : ''))); S.peer.on('error', e => window.__log.push('err:' + e.type + ':' + String(e.message).slice(0, 60))); S.peer.on('connection', c => window.__log.push('conn-event')); const os = S.peer.socket.send.bind(S.peer.socket); S.peer.socket.send = d => { window.__log.push('out:' + d.type); return os(d); }; }, n);
   out.push('ids=' + await A.evaluate(() => S.peer.id.length + ':' + S.peer.open));
-  const nb0 = await B.evaluate(() => S.myRoute);
-  // Thử 1: chỉ kết nối PeerJS gốc (OFFER)
-  await A.evaluate(r => { window.__t1 = S.peer.connect(r, { serialization: 'binary' }); }, nb0);
-  await A.waitForTimeout(8000);
-  out.push('T1 A=' + await A.evaluate(() => window.__log.join(',')) + ' B=' + await B.evaluate(() => window.__log.join(',')) + ' open=' + await A.evaluate(() => window.__t1.open));
-  await A.evaluate(() => window.__log.length = 0); await B.evaluate(() => window.__log.length = 0);
-  // Thử 2: CANDIDATE tự chế nhỏ
-  await A.evaluate(r => S.peer.socket.send({ type: 'CANDIDATE', dst: r, payload: { connectionId: 'goian-relay', type: 'data', gr: { s: 'x', d: { t: 'ping' } } } }), nb0);
-  await A.waitForTimeout(4000);
-  out.push('T2 A=' + await A.evaluate(() => window.__log.join(',')) + ' B=' + await B.evaluate(() => window.__log.join(',')));
-  await A.evaluate(() => window.__log.length = 0); await B.evaluate(() => window.__log.length = 0);
   const nb = await B.evaluate(() => S.myNum);
   await A.evaluate(n => openChat(n), nb);
   await A.waitForTimeout(15000);

@@ -1,6 +1,7 @@
 package vn.minhcell.goian;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -11,6 +12,8 @@ import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.MutableContextWrapper;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -24,7 +27,11 @@ import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.MediaStore;
+import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -46,60 +53,79 @@ import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
-import java.util.Collections;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.content.SharedPreferences;
-import java.util.ArrayList;
-import java.util.List;
 
+/**
+ * WebView chứa toàn bộ app được giữ sống ở mức tiến trình (static).
+ * Đóng giao diện (Back / vuốt khỏi đa nhiệm) → WebView vẫn chạy nền nhờ OnlineService,
+ * vẫn nhận tin nhắn và cuộc gọi. Chỉ nút ⏻ "Thoát & xóa" mới tắt hẳn.
+ */
 public class MainActivity extends Activity {
 
     static final String CH_MSG = "goian_msg";
     static final String CH_CALL = "goian_call";
     static final int REQ_PERM = 11;
     static final int REQ_FILE = 12;
+    static final String URL = "https://appassets.androidplatform.net/assets/index.html";
 
-    WebView web;
-    PermissionRequest pendingWebPerm;
-    ValueCallback<Uri[]> fileCb;
-    volatile boolean foreground = true;
-    PowerManager.WakeLock callLock;
-    WifiManager.MulticastLock mcLock;
-    final Handler ui = new Handler(Looper.getMainLooper());
+    static WebView sWeb;
+    static MutableContextWrapper sCtx;
+    static MainActivity sAct;
+    static volatile boolean sFg = false;
+    static PermissionRequest pendingWebPerm;
+    static ValueCallback<Uri[]> fileCb;
+    static PowerManager.WakeLock callLock;
+    static WifiManager.MulticastLock mcLock;
+    static final Handler ui = new Handler(Looper.getMainLooper());
+    boolean exiting = false;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // Chặn chụp/quay màn hình và ẩn nội dung trong danh sách app gần đây
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
-
-        createChannels();
+        sAct = this;
+        createChannels(this);
         askBasicPermissions();
-        // Android mặc định lọc gói multicast → WebView không phân giải được tên mDNS (.local) của máy cùng Wi-Fi
-        try {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            mcLock = wm.createMulticastLock("goian");
-            mcLock.setReferenceCounted(false);
-            mcLock.acquire();
-        } catch (Exception ignored) { }
+        askBatteryWhitelist();
+        if (mcLock == null) {
+            try {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                mcLock = wm.createMulticastLock("goian");
+                mcLock.setReferenceCounted(false);
+                mcLock.acquire();
+            } catch (Exception ignored) { }
+        }
+        if (sWeb == null) {
+            sCtx = new MutableContextWrapper(this);
+            sWeb = buildWeb(sCtx, getApplicationContext());
+            sWeb.loadUrl(URL);
+        } else {
+            sCtx.setBaseContext(this);
+            ViewGroup p = (ViewGroup) sWeb.getParent();
+            if (p != null) p.removeView(sWeb);
+        }
+        setContentView(sWeb);
+        startOnlineService(this);
+    }
 
-        web = new WebView(this);
-        setContentView(web);
-
+    @SuppressLint("SetJavaScriptEnabled")
+    static WebView buildWeb(Context ctx, Context app) {
+        WebView web = new WebView(ctx);
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(app))
                 .build();
-
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -113,7 +139,6 @@ public class MainActivity extends Activity {
             s.setSafeBrowsingEnabled(false);
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         }
-
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -121,39 +146,41 @@ public class MainActivity extends Activity {
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                return !r.getUrl().getHost().equals("appassets.androidplatform.net");
+                return !"appassets.androidplatform.net".equals(r.getUrl().getHost());
             }
         });
-
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 ui.post(() -> {
                     List<String> need = new ArrayList<>();
                     for (String r : request.getResources()) {
-                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && !has(Manifest.permission.RECORD_AUDIO))
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && !has(app, Manifest.permission.RECORD_AUDIO))
                             need.add(Manifest.permission.RECORD_AUDIO);
-                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && !has(Manifest.permission.CAMERA))
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && !has(app, Manifest.permission.CAMERA))
                             need.add(Manifest.permission.CAMERA);
                     }
                     if (need.isEmpty() || Build.VERSION.SDK_INT < 23) {
                         request.grant(request.getResources());
-                    } else {
+                    } else if (sAct != null) {
                         pendingWebPerm = request;
-                        requestPermissions(need.toArray(new String[0]), REQ_PERM);
+                        sAct.requestPermissions(need.toArray(new String[0]), REQ_PERM);
+                    } else {
+                        request.deny();
                     }
                 });
             }
 
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (sAct == null) return false;
                 if (fileCb != null) fileCb.onReceiveValue(null);
                 fileCb = cb;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
                 try {
-                    startActivityForResult(Intent.createChooser(i, "Chọn ảnh / file"), REQ_FILE);
+                    sAct.startActivityForResult(Intent.createChooser(i, "Chọn ảnh / file"), REQ_FILE);
                 } catch (Exception e) {
                     fileCb = null;
                     return false;
@@ -161,25 +188,37 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-
-        web.addJavascriptInterface(new Bridge(), "Android");
-        web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
-
-        startOnlineService();
+        web.addJavascriptInterface(new Bridge(app), "Android");
+        return web;
     }
 
-    boolean has(String p) {
-        return Build.VERSION.SDK_INT < 23 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
+    static boolean has(Context c, String p) {
+        return Build.VERSION.SDK_INT < 23 || c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
     }
 
     void askBasicPermissions() {
         if (Build.VERSION.SDK_INT < 23) return;
         List<String> need = new ArrayList<>();
-        if (!has(Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO);
-        if (!has(Manifest.permission.CAMERA)) need.add(Manifest.permission.CAMERA);
-        if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS))
+        if (!has(this, Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO);
+        if (!has(this, Manifest.permission.CAMERA)) need.add(Manifest.permission.CAMERA);
+        if (Build.VERSION.SDK_INT >= 33 && !has(this, Manifest.permission.POST_NOTIFICATIONS))
             need.add(Manifest.permission.POST_NOTIFICATIONS);
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 10);
+    }
+
+    /** Xin bỏ tối ưu pin để Android không cắt mạng của app khi màn hình tắt */
+    void askBatteryWhitelist() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
+            if (!pm.isIgnoringBatteryOptimizations(getPackageName()) && sp.getInt("batAsk", 0) < 2) {
+                sp.edit().putInt("batAsk", sp.getInt("batAsk", 0) + 1).apply();
+                @SuppressLint("BatteryLife")
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            }
+        } catch (Exception ignored) { }
     }
 
     @Override
@@ -187,8 +226,8 @@ public class MainActivity extends Activity {
         if (code == REQ_PERM && pendingWebPerm != null) {
             List<String> ok = new ArrayList<>();
             for (String r : pendingWebPerm.getResources()) {
-                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && has(Manifest.permission.RECORD_AUDIO)) ok.add(r);
-                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && has(Manifest.permission.CAMERA)) ok.add(r);
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && has(this, Manifest.permission.RECORD_AUDIO)) ok.add(r);
+                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && has(this, Manifest.permission.CAMERA)) ok.add(r);
             }
             if (ok.isEmpty()) pendingWebPerm.deny();
             else pendingWebPerm.grant(ok.toArray(new String[0]));
@@ -216,9 +255,9 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, result, data);
     }
 
-    void createChannels() {
+    static void createChannels(Context ctx) {
         if (Build.VERSION.SDK_INT < 26) return;
-        NotificationManager nm = getSystemService(NotificationManager.class);
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         NotificationChannel m = new NotificationChannel(CH_MSG, "Tin nhắn", NotificationManager.IMPORTANCE_HIGH);
         m.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         nm.createNotificationChannel(m);
@@ -232,61 +271,80 @@ public class MainActivity extends Activity {
         nm.createNotificationChannel(o);
     }
 
-    void startOnlineService() {
+    static void startOnlineService(Context ctx) {
         try {
-            Intent i = new Intent(this, OnlineService.class);
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            Intent i = new Intent(ctx, OnlineService.class);
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i);
         } catch (Exception ignored) { }
     }
 
+    static void js(String code) { if (sWeb != null) ui.post(() -> { if (sWeb != null) sWeb.evaluateJavascript(code, null); }); }
+
     @Override protected void onResume() {
         super.onResume();
-        foreground = true;
-        cancelNotifications();
-        if (web != null) web.evaluateJavascript("window.onAppForeground&&onAppForeground()", null);
+        sAct = this; sFg = true;
+        cancelNotifications(this);
+        js("window.onAppForeground&&onAppForeground()");
     }
 
-    @Override protected void onPause() { super.onPause(); foreground = false; }
+    @Override protected void onPause() { super.onPause(); sFg = false; }
 
     @Override protected void onStop() {
         super.onStop();
-        if (web != null) web.evaluateJavascript("window.onAppBackground&&onAppBackground()", null);
+        js("window.onAppBackground&&onAppBackground()");
     }
 
     @Override
     public void onBackPressed() {
-        web.evaluateJavascript("window.handleBack?handleBack():false", v -> {
+        if (sWeb == null) { super.onBackPressed(); return; }
+        sWeb.evaluateJavascript("window.handleBack?handleBack():false", v -> {
             if (!"true".equals(v)) moveTaskToBack(true);
         });
     }
 
-    void cancelNotifications() {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+    @Override
+    protected void onDestroy() {
+        // Giao diện đóng nhưng WebView vẫn sống trong tiến trình (chạy nền)
+        if (sWeb != null && !exiting) {
+            ViewGroup p = (ViewGroup) sWeb.getParent();
+            if (p != null) p.removeView(sWeb);
+            if (sCtx != null) sCtx.setBaseContext(getApplicationContext());
+        }
+        if (sAct == this) sAct = null;
+        super.onDestroy();
+    }
+
+    static void cancelNotifications(Context c) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
         nm.cancel(100);
         nm.cancel(101);
     }
 
-    void wipeAndExit() {
-        try { stopService(new Intent(this, OnlineService.class)); } catch (Exception ignored) { }
-        cancelNotifications();
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+    static void wipeAndExit(Context app) {
+        try { app.stopService(new Intent(app, OnlineService.class)); } catch (Exception ignored) { }
+        cancelNotifications(app);
+        AudioManager am = (AudioManager) app.getSystemService(AUDIO_SERVICE);
         am.setMode(AudioManager.MODE_NORMAL);
         am.setSpeakerphoneOn(false);
-        if (web != null) {
-            web.clearCache(true);
-            web.clearHistory();
-            web.clearFormData();
-            web.stopLoading();
-            web.loadUrl("about:blank");
+        if (sWeb != null) {
+            sWeb.clearCache(true);
+            sWeb.clearHistory();
+            sWeb.clearFormData();
+            sWeb.stopLoading();
+            sWeb.loadUrl("about:blank");
+            ViewGroup p = (ViewGroup) sWeb.getParent();
+            if (p != null) p.removeView(sWeb);
+            sWeb.destroy();
+            sWeb = null;
         }
         try { CookieManager.getInstance().removeAllCookies(null); } catch (Exception ignored) { }
-        deleteDir(getCacheDir());
-        deleteDir(getCodeCacheDir());
-        File wv = new File(getApplicationInfo().dataDir, "app_webview");
+        deleteDir(app.getCacheDir());
+        deleteDir(app.getCodeCacheDir());
+        File wv = new File(app.getApplicationInfo().dataDir, "app_webview");
         deleteDir(new File(wv, "Default/Service Worker"));
         deleteDir(new File(wv, "Default/GPUCache"));
         deleteDir(new File(wv, "Default/blob_storage"));
-        if (Build.VERSION.SDK_INT >= 21) finishAndRemoveTask(); else finish();
+        if (sAct != null) { sAct.exiting = true; sAct.finishAndRemoveTask(); }
         ui.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
     }
 
@@ -299,16 +357,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override
-    protected void onDestroy() {
-        try { if (mcLock != null && mcLock.isHeld()) mcLock.release(); } catch (Exception ignored) { }
-        if (web != null) { web.clearCache(true); web.destroy(); }
-        deleteDir(getCacheDir());
-        super.onDestroy();
-    }
-
     /* Kho bí mật: AES-256-GCM, khóa nằm trong Android Keystore (không xuất ra được, gỡ app là mất) */
-    SecretKey secretKey() throws Exception {
+    static SecretKey secretKey() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);
         if (!ks.containsAlias("goian_store")) {
@@ -321,9 +371,12 @@ public class MainActivity extends Activity {
         }
         return (SecretKey) ks.getKey("goian_store", null);
     }
-    SharedPreferences store() { return getSharedPreferences("gs", MODE_PRIVATE); }
 
-    class Bridge {
+    static class Bridge {
+        final Context app;
+        Bridge(Context app) { this.app = app; }
+        SharedPreferences store() { return app.getSharedPreferences("gs", MODE_PRIVATE); }
+
         @JavascriptInterface public String secureGet(String k) {
             try {
                 String v = store().getString(k, null);
@@ -350,8 +403,6 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return false; }
         }
 
-        @JavascriptInterface public boolean isForeground() { return foreground; }
-
         @JavascriptInterface public String getLanIps() {
             StringBuilder sb = new StringBuilder();
             try {
@@ -368,22 +419,25 @@ public class MainActivity extends Activity {
             return sb.toString();
         }
 
+        @JavascriptInterface public boolean isForeground() { return sFg && sAct != null; }
+
         @JavascriptInterface public void copy(String t) {
             ui.post(() -> {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(ClipData.newPlainText("so", t));
             });
         }
 
         @JavascriptInterface public void notify(String title, String text, boolean isCall) {
-            if (foreground && !isCall) return;
-            Intent i = new Intent(MainActivity.this, MainActivity.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            PendingIntent pi = PendingIntent.getActivity(MainActivity.this, isCall ? 2 : 1, i,
+            boolean fg = sFg && sAct != null;
+            if (fg && !isCall) return;
+            Intent i = new Intent(app, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            PendingIntent pi = PendingIntent.getActivity(app, isCall ? 2 : 1, i,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification.Builder nb = Build.VERSION.SDK_INT >= 26
-                    ? new Notification.Builder(MainActivity.this, isCall ? CH_CALL : CH_MSG)
-                    : new Notification.Builder(MainActivity.this);
+                    ? new Notification.Builder(app, isCall ? CH_CALL : CH_MSG)
+                    : new Notification.Builder(app);
             nb.setSmallIcon(android.R.drawable.sym_action_chat)
                     .setContentTitle(title)
                     .setContentText(text)
@@ -391,24 +445,19 @@ public class MainActivity extends Activity {
                     .setContentIntent(pi)
                     .setVisibility(Notification.VISIBILITY_PRIVATE);
             if (Build.VERSION.SDK_INT < 26) nb.setPriority(Notification.PRIORITY_MAX).setDefaults(Notification.DEFAULT_ALL);
-            if (isCall) {
-                nb.setCategory(Notification.CATEGORY_CALL).setFullScreenIntent(pi, true).setOngoing(true);
-            }
+            if (isCall) nb.setCategory(Notification.CATEGORY_CALL).setFullScreenIntent(pi, true).setOngoing(true);
             try {
-                ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(isCall ? 101 : 100, nb.build());
+                ((NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).notify(isCall ? 101 : 100, nb.build());
             } catch (Exception ignored) { }
-            if (isCall && !foreground) {
-                // Đánh thức màn hình và đưa app lên khi có cuộc gọi đến
-                ui.post(() -> {
-                    try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
-                });
+            if (isCall && !fg) {
+                ui.post(() -> { try { app.startActivity(i); } catch (Exception ignored) { } });
             }
         }
 
-        @JavascriptInterface public void cancelNotify() { ui.post(MainActivity.this::cancelNotifications); }
+        @JavascriptInterface public void cancelNotify() { ui.post(() -> cancelNotifications(app)); }
 
         @JavascriptInterface public void vibrate(int ms) {
-            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            Vibrator v = (Vibrator) app.getSystemService(VIBRATOR_SERVICE);
             if (v == null) return;
             if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
             else v.vibrate(ms);
@@ -416,28 +465,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void setCallMode(boolean on) {
             ui.post(() -> {
-                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                AudioManager am = (AudioManager) app.getSystemService(AUDIO_SERVICE);
                 am.setMode(on ? AudioManager.MODE_IN_COMMUNICATION : AudioManager.MODE_NORMAL);
                 if (!on) am.setSpeakerphoneOn(false);
+                if (sAct != null) {
+                    if (on) sAct.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    else sAct.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
                 if (on) {
-                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     if (callLock == null) {
-                        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                        PowerManager pm = (PowerManager) app.getSystemService(POWER_SERVICE);
                         callLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "goian:call");
                     }
                     if (!callLock.isHeld()) callLock.acquire(4 * 60 * 60 * 1000L);
-                } else {
-                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                    if (callLock != null && callLock.isHeld()) callLock.release();
-                }
+                } else if (callLock != null && callLock.isHeld()) callLock.release();
             });
         }
 
         @JavascriptInterface public void setSpeaker(boolean on) {
-            ui.post(() -> {
-                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-                am.setSpeakerphoneOn(on);
-            });
+            ui.post(() -> ((AudioManager) app.getSystemService(AUDIO_SERVICE)).setSpeakerphoneOn(on));
         }
 
         @JavascriptInterface public String saveFile(String name, String mime, String b64) {
@@ -449,12 +495,12 @@ public class MainActivity extends Activity {
                     cv.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
                     cv.put(MediaStore.MediaColumns.MIME_TYPE, mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
                     cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GoiAn");
-                    Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    Uri u = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                     if (u == null) return "Lỗi: không tạo được file";
-                    try (OutputStream os = getContentResolver().openOutputStream(u)) { os.write(data); }
+                    try (OutputStream os = app.getContentResolver().openOutputStream(u)) { os.write(data); }
                     return "Đã lưu vào Download/GoiAn/" + safe;
                 } else {
-                    File dir = new File(getExternalFilesDir(null), "GoiAn");
+                    File dir = new File(app.getExternalFilesDir(null), "GoiAn");
                     dir.mkdirs();
                     File f = new File(dir, safe);
                     try (FileOutputStream fo = new FileOutputStream(f)) { fo.write(data); }
@@ -465,10 +511,8 @@ public class MainActivity extends Activity {
             }
         }
 
-        @JavascriptInterface public void clearWebStorage() {
-            ui.post(() -> WebStorage.getInstance().deleteAllData());
-        }
+        @JavascriptInterface public void clearWebStorage() { ui.post(() -> WebStorage.getInstance().deleteAllData()); }
 
-        @JavascriptInterface public void exitApp() { ui.post(MainActivity.this::wipeAndExit); }
+        @JavascriptInterface public void exitApp() { ui.post(() -> wipeAndExit(app)); }
     }
 }
