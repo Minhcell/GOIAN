@@ -302,8 +302,8 @@ function onGCallSignal(g, c, d) {
     if (S.call || (gc && gc.cid !== d.cid)) { sendTo(c, { t: 'gleave', gid: g.gid, cid: d.cid, busy: 1 }); return; }
     if (gc) return;
     S.gcall = { g, cid: String(d.cid), video: !!d.video, stream: null, joined: false, peers: new Map(), muted: false, camOff: false, speaker: !!d.video, host: c.num, inv: true };
-    gShowCall(); ring('in');
-    NA.notify(d.video ? 'Cuộc gọi video nhóm' : 'Cuộc gọi nhóm', 'Gọi Mã Hóa', true);
+    gShowCall();
+    incomingAlert('👥 ' + g.name, !!d.video);
     S.gcall.noAns = setTimeout(() => { if (S.gcall && !S.gcall.joined) gEnd(true); }, 45000);
     return;
   }
@@ -364,7 +364,7 @@ function gEnd(silent) {
   const gc = S.gcall; if (!gc) return;
   S.gcall = null;
   stopRing(); clearTimeout(gc.noAns); clearInterval(gc.timer);
-  NA.cancelNotify(); NA.setCallMode(false);
+  NA.cancelNotify(); NA.setCallMode(false); if (NA.callEnded) NA.callEnded();
   gc.peers.forEach(p => { try { p.mc.close(); } catch (e) { } });
   if (gc.stream) gc.stream.getTracks().forEach(t => t.stop());
   if (gc.joined || gc.inv) gSendAll(gc.g, { t: 'gleave', gid: gc.g.gid, cid: gc.cid });

@@ -7,6 +7,10 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.KeyguardManager;
+import android.app.Person;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
@@ -73,6 +77,8 @@ public class MainActivity extends Activity {
 
     static final String CH_MSG = "c1";
     static final String CH_CALL = "c2";
+    static final String CH_RING = "c4";
+    static final String ACT_ANSWER = "app.ANSWER";
     static final int REQ_PERM = 11;
     static final int REQ_FILE = 12;
     static final String URL = "https://appassets.androidplatform.net/assets/index.html";
@@ -118,6 +124,36 @@ public class MainActivity extends Activity {
         }
         setContentView(sWeb);
         startOnlineService(this);
+        askFullScreenPermission();
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    void handleIntent(Intent i) {
+        if (i != null && ACT_ANSWER.equals(i.getAction())) {
+            i.setAction(null);
+            cancelNotifications(this);
+            ui.postDelayed(() -> js("window.acceptIncoming&&acceptIncoming()"), 400);
+        }
+    }
+
+    /** Android 14+: cần quyền hiện cuộc gọi toàn màn hình trên màn hình khóa */
+    void askFullScreenPermission() {
+        if (Build.VERSION.SDK_INT < 34) return;
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            SharedPreferences sp = getSharedPreferences("app", MODE_PRIVATE);
+            if (!nm.canUseFullScreenIntent() && sp.getInt("fsAsk", 0) < 2) {
+                sp.edit().putInt("fsAsk", sp.getInt("fsAsk", 0) + 1).apply();
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName())));
+            }
+        } catch (Exception ignored) { }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -266,6 +302,15 @@ public class MainActivity extends Activity {
         c.enableVibration(true);
         c.setVibrationPattern(new long[]{0, 800, 600, 800, 600, 800});
         nm.createNotificationChannel(c);
+        NotificationChannel r = new NotificationChannel(CH_RING, "Chuông cuộc gọi đến", NotificationManager.IMPORTANCE_HIGH);
+        r.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        r.enableVibration(true);
+        r.setVibrationPattern(new long[]{0, 1000, 800, 1000, 800});
+        r.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        r.setBypassDnd(false);
+        nm.createNotificationChannel(r);
         NotificationChannel o = new NotificationChannel(OnlineService.CH, "Trạng thái trực tuyến", NotificationManager.IMPORTANCE_MIN);
         o.setShowBadge(false);
         nm.createNotificationChannel(o);
@@ -449,9 +494,52 @@ public class MainActivity extends Activity {
             try {
                 ((NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).notify(isCall ? 101 : 100, nb.build());
             } catch (Exception ignored) { }
-            if (isCall && !fg) {
-                ui.post(() -> { try { app.startActivity(i); } catch (Exception ignored) { } });
+        }
+
+        /** Cuộc gọi đến khi app chạy nền / máy khóa: giao diện cuộc gọi của Android (Nghe / Từ chối), chuông lặp */
+        @JavascriptInterface public void notifyCall(String name, boolean video) {
+            Intent open = new Intent(app, MainActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            PendingIntent full = PendingIntent.getActivity(app, 2, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Intent ans = new Intent(app, MainActivity.class).setAction(ACT_ANSWER);
+            ans.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            PendingIntent answer = PendingIntent.getActivity(app, 3, ans, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent decline = PendingIntent.getBroadcast(app, 4, new Intent(app, CallActionReceiver.class).setAction(CallActionReceiver.DECLINE),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            String title = (video ? "Cuộc gọi video mã hóa" : "Cuộc gọi mã hóa");
+            Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(app, CH_RING) : new Notification.Builder(app);
+            nb.setSmallIcon(android.R.drawable.sym_call_incoming)
+                    .setContentTitle(name)
+                    .setContentText(title)
+                    .setCategory(Notification.CATEGORY_CALL)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setOngoing(true)
+                    .setAutoCancel(false)
+                    .setContentIntent(full)
+                    .setFullScreenIntent(full, true);
+            if (Build.VERSION.SDK_INT < 26) nb.setPriority(Notification.PRIORITY_MAX).setDefaults(Notification.DEFAULT_VIBRATE)
+                    .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+            if (Build.VERSION.SDK_INT >= 31) {
+                Person caller = new Person.Builder().setName(name).setImportant(true).build();
+                nb.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, answer));
+            } else {
+                nb.addAction(new Notification.Action.Builder(null, "Từ chối", decline).build());
+                nb.addAction(new Notification.Action.Builder(null, "Nghe", answer).build());
             }
+            Notification n = nb.build();
+            n.flags |= Notification.FLAG_INSISTENT; // chuông lặp tới khi nghe / từ chối / hết giờ
+            try { ((NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).notify(101, n); } catch (Exception ignored) { }
+        }
+
+        /** Hết cuộc gọi: nếu máy đang khóa thì trả về màn hình khóa */
+        @JavascriptInterface public void callEnded() {
+            ui.post(() -> {
+                cancelNotifications(app);
+                try {
+                    KeyguardManager km = (KeyguardManager) app.getSystemService(KEYGUARD_SERVICE);
+                    if (km != null && km.isKeyguardLocked() && sAct != null) sAct.moveTaskToBack(true);
+                } catch (Exception ignored) { }
+            });
         }
 
         @JavascriptInterface public void cancelNotify() { ui.post(() -> cancelNotifications(app)); }

@@ -125,8 +125,8 @@ async function onIncomingCall(mc) {
   const cid = String((mc.metadata && mc.metadata.cid) || rid(8)).slice(0, 32);
   S.call = { c, mc, video, dir: 'in', cid, t0: Date.now(), state: 'incoming', muted: false, camOff: false, speaker: video, facing: 'user', remoteCam: video };
   wireMedia(mc);
-  showCall(); updateCallUI(); ring('in');
-  NA.notify(video ? 'Cuộc gọi video đến' : 'Cuộc gọi đến', 'Gọi Mã Hóa', true);
+  showCall(); updateCallUI();
+  incomingAlert(nameOf(c), video);
   S.call.noAnswer = setTimeout(() => { if (S.call && S.call.mc === mc && S.call.state === 'incoming') { rawSend(c, { t: 'reject' }); endCall('Cuộc gọi nhỡ từ ' + nameOf(c)); } }, 45000);
   render();
 }
@@ -145,6 +145,14 @@ async function acceptCall() {
   NA.setCallMode(true); NA.setSpeaker(call.video);
   call.mc.answer(call.stream);
 }
+/* Báo cuộc gọi đến: app đang mở thì đổ chuông trong app; chạy nền / khóa máy thì dùng giao diện cuộc gọi của Android */
+function incomingAlert(name, video) {
+  if (IS_APP && NA.notifyCall && !NA.isForeground()) NA.notifyCall(name, !!video);
+  else { ring('in'); if (!IS_APP) NA.notify(video ? 'Cuộc gọi video đến' : 'Cuộc gọi đến', name, true); }
+}
+window.acceptIncoming = function () { if (S.call && S.call.state === 'incoming') acceptCall(); else if (S.gcall && !S.gcall.joined) gAccept(); };
+window.rejectIncoming = function () { if (S.call && S.call.state === 'incoming') rejectCall(); else if (S.gcall && !S.gcall.joined) gEnd(false); };
+window.onCallUiShown = function () { if ((S.call && S.call.state === 'incoming') || (S.gcall && !S.gcall.joined)) ring('in'); };
 function rejectCall() { const call = S.call; if (!call) return; call.rejected = true; rawSend(call.c, { t: 'reject' }); endCall(''); }
 function hangup() { const call = S.call; if (!call) return; if (call.c) sendTo(call.c, { t: 'hangup' }); endCall(''); }
 
@@ -153,7 +161,7 @@ function endCall(reason, silent) {
   S.call = null;
   call.state = 'ended';
   stopRing(); clearTimeout(call.noAnswer); clearTimeout(call.linkT); clearInterval(call.timer);
-  NA.cancelNotify(); NA.setCallMode(false);
+  NA.cancelNotify(); NA.setCallMode(false); if (NA.callEnded) NA.callEnded();
   try { call.mc && call.mc.close(); } catch (e) { }
   if (call.stream) call.stream.getTracks().forEach(t => t.stop());
   ['rv', 'lv', 'ra'].forEach(id => { const v = $(id); v.srcObject = null; });
@@ -163,6 +171,7 @@ function endCall(reason, silent) {
     addLog({ id: call.cid, num: call.c.num, kind, dir: call.dir === 'out' ? 'out' : (call.start ? 'in' : (call.rejected ? 'rej' : 'missed')), ts: call.t0 || Date.now(), dur: call.start ? Date.now() - call.start : 0 });
   }
   if (reason && !silent) toast(reason, 3500);
+  if (!silent && call.c && call.c.num && !call.c.alias && NA.isForeground()) setTimeout(() => askSaveName(call.c), 600);
   render();
 }
 function dur(ms) { const s = Math.floor(ms / 1000); return Math.floor(s / 60).toString().padStart(2, '0') + ':' + (s % 60).toString().padStart(2, '0'); }

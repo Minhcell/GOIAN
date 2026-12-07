@@ -68,6 +68,7 @@ function clearTab(kind) {
   render();
 }
 function trashMenu() {
+  if (S.tab === 'book') return ask('Xóa danh bạ?', 'Xóa toàn bộ tên đã lưu (chỉ trên máy này).', [['Hủy', ''], ['Xóa', 'r', () => { S.contacts.forEach(c => c.alias = ''); storeSaved(); render(); }]]);
   const names = { msg: 'Tin nhắn', voice: 'Gọi thoại', video: 'Gọi video' };
   ask('Xóa lịch sử', 'Xóa ở cả máy bạn và máy người kia.', [
     ['Xóa tab ' + names[S.tab], 'r', () => clearTab(S.tab)],
@@ -152,13 +153,14 @@ function render() {
   const list = $('list');
   S.tab = S.tab || 'msg';
   const unread = Array.from(S.contacts.values()).reduce((n, c) => n + (c.unread || 0), 0) + Array.from(S.groups.values()).reduce((n, g) => n + (g.unread || 0), 0);
-  [['msg', unread], ['voice', S.missed.voice || 0], ['video', S.missed.video || 0]].forEach(([t, n]) => {
+  [['msg', unread], ['voice', S.missed.voice || 0], ['video', S.missed.video || 0], ['book', 0]].forEach(([t, n]) => {
     const el = $('tab_' + t); if (!el) return;
     el.classList.toggle('on', S.tab === t);
     el.querySelector('i').textContent = n ? n : '';
   });
   let html = '';
-  if (S.tab === 'msg') {
+  if (S.tab === 'book') html = bookHtml();
+  else if (S.tab === 'msg') {
     const arr = Array.from(S.contacts.values()).filter(c => c.num && (c.ch || c.msgs.length)).sort((a, b) => b.last - a.last);
     html = gListHtml() + arr.map(c => {
       const last = c.msgs.filter(m => m.from !== 'sys').slice(-1)[0];
@@ -195,6 +197,7 @@ function logMenu(id) {
     ['📞 Gọi thoại', '', () => { openChat(e.num); startCall(false); }],
     ['🎥 Gọi video', '', () => { openChat(e.num); startCall(true); }],
     ['💬 Nhắn tin', '', () => openChat(e.num)],
+    [c.alias ? '✏️ Đổi tên' : '💾 Lưu vào danh bạ', '', () => renameContact(c)],
     ['🗑 Xóa mục này (2 bên)', 'r', () => delLog(id, true)],
     ['Đóng', '']
   ]);
@@ -266,8 +269,41 @@ function msgMenu(id) {
   btns.push(['Đóng', '']);
   ask('Tin nhắn', '', btns);
 }
+function askSaveName(c) {
+  if ($('modal').classList.contains('on') || S.call || S.gcall) return;
+  ask('Lưu số ' + fmtNum(c.num) + '?', 'Đặt tên để lần sau gọi cho dễ.', [['Bỏ qua', ''], ['Lưu', 'g', () => {
+    const v = ($('askIn').value || '').trim().slice(0, 30); if (!v) return;
+    c.alias = v; c.saved = true; storeSaved(); render();
+  }]], '');
+}
+function addContactDialog() {
+  $('mt').textContent = 'Thêm vào danh bạ'; $('mp').style.display = 'none';
+  $('mx').innerHTML = '<input id="nNum" inputmode="numeric" placeholder="Số điện thoại" style="margin-bottom:8px"><input id="nName" placeholder="Tên" maxlength="30" style="margin-bottom:12px">';
+  const mb = $('mb'); mb.innerHTML = ''; mb.style.flexWrap = 'nowrap';
+  const bc = document.createElement('button'); bc.className = 'btn'; bc.textContent = 'Hủy'; bc.onclick = () => $('modal').classList.remove('on');
+  const bo = document.createElement('button'); bo.className = 'btn g'; bo.textContent = 'Lưu'; bo.onclick = () => {
+    const n = cleanNum($('nNum').value), name = ($('nName').value || '').trim().slice(0, 30);
+    if (!NUM_RE.test(n)) { toast('Số điện thoại gồm 10 số'); return; }
+    if (n === S.myNum) { toast('Đây là số của bạn'); return; }
+    if (!name) { toast('Nhập tên'); return; }
+    $('modal').classList.remove('on');
+    const c = contactByNum(n); c.alias = name; c.saved = true; c.last = c.last || Date.now(); storeSaved(); render();
+  };
+  mb.appendChild(bc); mb.appendChild(bo);
+  $('modal').classList.add('on');
+}
+function bookHtml() {
+  const arr = Array.from(S.contacts.values()).filter(c => c.num && c.saved && c.alias).sort((a, b) => a.alias.localeCompare(b.alias, 'vi'));
+  return '<button class="btn g addbook" onclick="addContactDialog()">➕ Thêm số vào danh bạ</button>' + arr.map(c =>
+    '<div class="item" onclick="contactMenu(\'' + c.num + '\')">' +
+    '<div class="av">' + esc(c.alias[0].toUpperCase()) + '<span class="dot ' + (ready(c) ? 'on' : '') + '"></span></div>' +
+    '<div class="it"><b>' + esc(c.alias) + '</b><small>' + fmtNum(c.num) + '</small></div>' +
+    '<button class="ib sm" onclick="event.stopPropagation();openChat(\'' + c.num + '\')">💬</button>' +
+    '<button class="ib sm" onclick="event.stopPropagation();openChat(\'' + c.num + '\');startCall(false)">📞</button>' +
+    '<button class="ib sm" onclick="event.stopPropagation();openChat(\'' + c.num + '\');startCall(true)">🎥</button></div>').join('');
+}
 function renameContact(c) {
-  ask('Tên gợi nhớ', '', [['Hủy', ''], ['Lưu', 'g', () => { c.alias = ($('askIn').value || '').trim().slice(0, 30); saveContact(c); storeSaved(); render(); }]], c.alias);
+  ask(c.alias ? 'Đổi tên' : 'Lưu vào danh bạ', fmtNum(c.num), [['Hủy', ''], ['Lưu', 'g', () => { c.alias = ($('askIn').value || '').trim().slice(0, 30); saveContact(c); storeSaved(); render(); }]], c.alias);
 }
 function deleteContact(c) {
   ask('Xóa liên hệ?', 'Xóa số này, tin nhắn và lịch sử gọi ở CẢ HAI máy.', [['Hủy', ''], ['Xóa', 'r', () => {
@@ -281,7 +317,7 @@ function contactMenu(num) {
     ['💬 Nhắn tin', '', () => openChat(num)],
     ['📞 Gọi thoại', '', () => { openChat(num); startCall(false); }],
     ['🎥 Gọi video', '', () => { openChat(num); startCall(true); }],
-    ['✏️ Đặt tên', '', () => renameContact(c)],
+    [c.alias ? '✏️ Đổi tên' : '💾 Lưu vào danh bạ', '', () => renameContact(c)],
     ['🗑 Xóa liên hệ + chat 2 bên', 'r', () => deleteContact(c)],
     ['Đóng', '']
   ]);
