@@ -134,7 +134,7 @@ $('fileIn').addEventListener('change', async e => {
 function saveFileOut(id) {
   const c = S.cur || S.curG; const m = c && c.msgs.find(x => x.id === id);
   if (!m || !m.file || !m.file.blob) return;
-  ask('Lưu file ra máy?', 'File sẽ nằm trong Download/GoiAn và KHÔNG tự xóa khi thoát app.', [
+  ask('Lưu file ra máy?', 'File sẽ nằm trong Download/GoiMaHoa và KHÔNG tự xóa khi thoát app.', [
     ['Hủy', ''], ['Lưu', 'g', async () => { toast(NA.saveFile(m.file.name, m.file.mime, b64(await m.file.blob.arrayBuffer())), 4000); }]
   ]);
 }

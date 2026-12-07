@@ -1,4 +1,4 @@
-package vn.minhcell.goian;
+package app.secure.call;
 
 import android.app.Notification;
 import android.app.PendingIntent;
@@ -16,7 +16,7 @@ import android.os.Looper;
  * Không lưu dữ liệu gì. Chỉ nút ⏻ "Thoát & xóa" trong app mới tắt hẳn.
  */
 public class OnlineService extends Service {
-    static final String CH = "goian_online";
+    static final String CH = "c3";
     final Handler h = new Handler(Looper.getMainLooper());
     final Runnable tick = new Runnable() {
         @Override public void run() {

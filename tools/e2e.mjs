@@ -4,7 +4,7 @@ import http from 'http'; import fs from 'fs'; import path from 'path';
 const host = process.argv[2], dir = process.argv[3];
 const srv = http.createServer((q, s) => { const f = path.join(dir, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': f.endsWith('.html') ? 'text/html' : 'application/javascript' }); s.end(d); }); }).listen(8765);
 const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
-const mk = async () => { const ctx = await b.newContext({ permissions: ['camera', 'microphone'] }); const p = await ctx.newPage(); await p.addInitScript(h => { window.GOIAN_SERVER = { host: h, port: 443, secure: true }; }, host); await p.goto('http://localhost:8765/index.html'); await p.waitForTimeout(6000); return p; };
+const mk = async () => { const ctx = await b.newContext({ permissions: ['camera', 'microphone'] }); const p = await ctx.newPage(); await p.addInitScript(h => { window.APP_SERVER = { host: h, port: 443, secure: true }; }, host); await p.goto('http://localhost:8765/index.html'); await p.waitForTimeout(6000); return p; };
 const out = [];
 try {
   const A = await mk(), B = await mk();

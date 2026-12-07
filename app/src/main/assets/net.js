@@ -64,7 +64,7 @@ async function startPeer() {
   setMyStatus('wait', 'Đang kết nối…');
   const ice = await iceServers();
   const opts = { debug: 0, pingInterval: 25000, config: { iceServers: ice, iceTransportPolicy: S.relayPolicy ? 'relay' : 'all', sdpSemantics: 'unified-plan' } };
-  if (SERVER) Object.assign(opts, { host: SERVER.host, port: SERVER.port || 443, secure: SERVER.secure !== false, path: '/', key: 'goian' });
+  if (SERVER) Object.assign(opts, { host: SERVER.host, port: SERVER.port || 443, secure: SERVER.secure !== false, path: '/', key: 'peerjs' });
   const p = new Peer(S.myRoute, opts);
   S.peer = p;
   hookRelay(p);
@@ -107,7 +107,7 @@ async function startPeer() {
 window.addEventListener('online', () => { if (S.peer && (S.peer.disconnected || S.peer.destroyed)) startPeer(); });
 
 /* ---------------- đường chuyển tiếp qua tổng đài (mã hóa AES-256-GCM / ECDH) ---------------- */
-const RELAY_CID = 'goian-relay';
+const RELAY_CID = 'r';
 const RELAY_CHUNK = 24 * 1024;
 const RELAY_MAX_FILE = 8 * 1024 * 1024;
 class RelayLink {

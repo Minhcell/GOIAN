@@ -10,12 +10,12 @@
    ===================================================================== */
 
 // Máy chủ riêng (Cloudflare) — được GitHub Actions điền khi build. Trống = dùng tổng đài PeerJS công cộng.
-const BUILT_SERVER = '__GOIAN_SERVER__';
+const BUILT_SERVER = '__SRV__';
 // Link lấy TURN (Metered) gắn sẵn khi build. Trống = không có.
-const BUILT_TURN = '__GOIAN_TURN__';
+const BUILT_TURN = '__TRN__';
 const TURN_DEFAULT = 'mhjNhFjMwQmZmJTM1UWNjNjN5YjNiZWN2QjNlhDM5IWZkFTY9kXZLlGch9zcsFWa05WZkVmcj9ibyVHdvEjdvkGch9SZ2lGbuQWZyVGdl1mLuF2bz9yL6MHc0RHa';
 const TURN_API = BUILT_TURN.startsWith('__') ? atob(TURN_DEFAULT.split('').reverse().join('')) : BUILT_TURN;
-const SERVER = window.GOIAN_SERVER || (BUILT_SERVER.startsWith('__') ? null : { host: BUILT_SERVER, port: 443, secure: true });
+const SERVER = window.APP_SERVER || (BUILT_SERVER.startsWith('__') ? null : { host: BUILT_SERVER, port: 443, secure: true });
 
 /* Bản web / iPhone: kho bí mật mã hóa AES-256-GCM, khóa không xuất được, cất trong IndexedDB của trình duyệt */
 const WebStore = {
@@ -127,12 +127,12 @@ function sha256hex(str) {
   return H.map(x => x.toString(16).padStart(8, '0')).join('');
 }
 const routeCache = new Map();
-function routeOf(num) { let r = routeCache.get(num); if (!r) { r = 'g' + sha256hex('goian-route-v2|' + num).slice(0, 40); routeCache.set(num, r); } return r; }
+function routeOf(num) { let r = routeCache.get(num); if (!r) { r = 'g' + sha256hex('r3|' + num).slice(0, 40); routeCache.set(num, r); } return r; }
 
 /* ---------------- cài đặt ---------------- */
 function loadSettings() {
   const d = { keep: false, ttl: 0, panic: false, onlyKnown: false, hideIp: true, turnUrl: '', turnUser: '', turnPass: '', turnApi: '' };
-  try { return Object.assign(d, JSON.parse(localStorage.getItem('goian_set') || '{}')); } catch (e) { return d; }
+  try { return Object.assign(d, JSON.parse(localStorage.getItem('s1') || '{}')); } catch (e) { return d; }
 }
 const S = {
   set: loadSettings(),
@@ -142,7 +142,7 @@ const S = {
   cur: null, call: null, picking: false, reconnectTimer: null,
   calls: [], tab: 'msg', missed: {}
 };
-function storeSettings() { try { localStorage.setItem('goian_set', JSON.stringify(S.set)); } catch (e) { } }
+function storeSettings() { try { localStorage.setItem('s1', JSON.stringify(S.set)); } catch (e) { } }
 
 /* ---------------- danh tính & số ảo ---------------- */
 async function hashBytes(raw) { return new Uint8Array(await crypto.subtle.digest('SHA-256', raw)); }

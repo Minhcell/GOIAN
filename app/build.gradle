@@ -1,25 +1,26 @@
 plugins { id 'com.android.application' }
 android {
-    namespace 'vn.minhcell.goian'
+    namespace 'app.secure.call'
     compileSdk 34
     defaultConfig {
-        applicationId 'vn.minhcell.goian'
+        applicationId 'app.secure.call'
         minSdk 24
         targetSdk 34
-        versionCode 7
-        versionName '3.2'
+        versionCode 8
+        versionName '4.0'
     }
     signingConfigs {
         rel {
-            storeFile file('goian.keystore')
-            storePassword 'goian2026'
-            keyAlias 'goian'
-            keyPassword 'goian2026'
+            storeFile file('release.keystore')
+            storePassword 'k8Tz2pQw'
+            keyAlias 'k'
+            keyPassword 'k8Tz2pQw'
         }
     }
     buildTypes {
-        release { minifyEnabled false; signingConfig signingConfigs.rel }
+        release { minifyEnabled false; signingConfig signingConfigs.rel; vcsInfo.include false }
     }
+    dependenciesInfo { includeInApk false; includeInBundle false }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.11.0' }

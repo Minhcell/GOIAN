@@ -1,4 +1,4 @@
-package vn.minhcell.goian;
+package app.secure.call;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -71,8 +71,8 @@ import javax.crypto.spec.GCMParameterSpec;
  */
 public class MainActivity extends Activity {
 
-    static final String CH_MSG = "goian_msg";
-    static final String CH_CALL = "goian_call";
+    static final String CH_MSG = "c1";
+    static final String CH_CALL = "c2";
     static final int REQ_PERM = 11;
     static final int REQ_FILE = 12;
     static final String URL = "https://appassets.androidplatform.net/assets/index.html";
@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
         if (mcLock == null) {
             try {
                 WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-                mcLock = wm.createMulticastLock("goian");
+                mcLock = wm.createMulticastLock("m");
                 mcLock.setReferenceCounted(false);
                 mcLock.acquire();
             } catch (Exception ignored) { }
@@ -361,15 +361,15 @@ public class MainActivity extends Activity {
     static SecretKey secretKey() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);
-        if (!ks.containsAlias("goian_store")) {
+        if (!ks.containsAlias("k1")) {
             KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-            kg.init(new KeyGenParameterSpec.Builder("goian_store", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            kg.init(new KeyGenParameterSpec.Builder("k1", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256).build());
             kg.generateKey();
         }
-        return (SecretKey) ks.getKey("goian_store", null);
+        return (SecretKey) ks.getKey("k1", null);
     }
 
     static class Bridge {
@@ -475,7 +475,7 @@ public class MainActivity extends Activity {
                 if (on) {
                     if (callLock == null) {
                         PowerManager pm = (PowerManager) app.getSystemService(POWER_SERVICE);
-                        callLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "goian:call");
+                        callLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "a:call");
                     }
                     if (!callLock.isHeld()) callLock.acquire(4 * 60 * 60 * 1000L);
                 } else if (callLock != null && callLock.isHeld()) callLock.release();
@@ -494,13 +494,13 @@ public class MainActivity extends Activity {
                     ContentValues cv = new ContentValues();
                     cv.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
                     cv.put(MediaStore.MediaColumns.MIME_TYPE, mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
-                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GoiAn");
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GoiMaHoa");
                     Uri u = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                     if (u == null) return "Lỗi: không tạo được file";
                     try (OutputStream os = app.getContentResolver().openOutputStream(u)) { os.write(data); }
-                    return "Đã lưu vào Download/GoiAn/" + safe;
+                    return "Đã lưu vào Download/GoiMaHoa/" + safe;
                 } else {
-                    File dir = new File(app.getExternalFilesDir(null), "GoiAn");
+                    File dir = new File(app.getExternalFilesDir(null), "GoiMaHoa");
                     dir.mkdirs();
                     File f = new File(dir, safe);
                     try (FileOutputStream fo = new FileOutputStream(f)) { fo.write(data); }
