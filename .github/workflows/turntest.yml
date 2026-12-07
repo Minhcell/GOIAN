@@ -52,3 +52,17 @@ jobs:
           OUT=$(node turntest.mjs "turn:$IP:3479" test test "" 2>&1 | tail -c 600 | tr '\n' ' ')
           echo "::warning::RESULT control: $OUT"
           echo "::warning::PS $(ps aux | grep turnserve[r] | head -2 | cut -c1-200)"
+
+  metered:
+    runs-on: ubuntu-latest
+    name: metered-user-link
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: cd tools && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - run: |
+          cd tools
+          U=$(node -e "const s=require('fs').readFileSync('../app/src/main/assets/core.js','utf8').match(/TURN_DEFAULT = '([^']*)'/)[1];console.log(Buffer.from(s.split('').reverse().join(''),'base64').toString())")
+          R=$(node meteredtest.mjs "$U" 2>&1 | tail -c 500 | tr '\n' ' ')
+          echo "::warning::RESULT metered: $R"

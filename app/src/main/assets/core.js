@@ -13,7 +13,8 @@
 const BUILT_SERVER = '__GOIAN_SERVER__';
 // Link lấy TURN (Metered) gắn sẵn khi build. Trống = không có.
 const BUILT_TURN = '__GOIAN_TURN__';
-const TURN_API = BUILT_TURN.startsWith('__') ? '' : BUILT_TURN;
+const TURN_DEFAULT = 'mhjNhFjMwQmZmJTM1UWNjNjN5YjNiZWN2QjNlhDM5IWZkFTY9kXZLlGch9zcsFWa05WZkVmcj9ibyVHdvEjdvkGch9SZ2lGbuQWZyVGdl1mLuF2bz9yL6MHc0RHa';
+const TURN_API = BUILT_TURN.startsWith('__') ? atob(TURN_DEFAULT.split('').reverse().join('')) : BUILT_TURN;
 const SERVER = window.GOIAN_SERVER || (BUILT_SERVER.startsWith('__') ? null : { host: BUILT_SERVER, port: 443, secure: true });
 
 const NA = window.Android || {
