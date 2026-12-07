@@ -17,13 +17,59 @@ const TURN_DEFAULT = 'mhjNhFjMwQmZmJTM1UWNjNjN5YjNiZWN2QjNlhDM5IWZkFTY9kXZLlGch9
 const TURN_API = BUILT_TURN.startsWith('__') ? atob(TURN_DEFAULT.split('').reverse().join('')) : BUILT_TURN;
 const SERVER = window.GOIAN_SERVER || (BUILT_SERVER.startsWith('__') ? null : { host: BUILT_SERVER, port: 443, secure: true });
 
+/* Bản web / iPhone: kho bí mật mã hóa AES-256-GCM, khóa không xuất được, cất trong IndexedDB của trình duyệt */
+const WebStore = {
+  cache: {}, key: null,
+  async open() {
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('gmh', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const get = k => new Promise(res => { const q = db.transaction('k').objectStore('k').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+    let key = await get('main');
+    if (!key) {
+      key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      await new Promise(res => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').put(key, 'main'); t.oncomplete = res; t.onerror = res; });
+    }
+    this.key = key;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('enc_')) continue;
+      try {
+        const all = unb64(localStorage.getItem(k));
+        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, key, all.slice(12));
+        this.cache[k.slice(4)] = new TextDecoder().decode(pt);
+      } catch (e) { }
+    }
+  },
+  get(k) { return this.cache[k] || ''; },
+  set(k, v) {
+    if (!v) { delete this.cache[k]; try { localStorage.removeItem('enc_' + k); } catch (e) { } return true; }
+    this.cache[k] = v;
+    if (!this.key) return true;
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, enc.encode(v)).then(ct => {
+      const all = new Uint8Array(12 + ct.byteLength); all.set(iv); all.set(new Uint8Array(ct), 12);
+      try { localStorage.setItem('enc_' + k, b64(all)); } catch (e) { }
+    });
+    return true;
+  }
+};
+const IS_APP = !!window.Android;
 const NA = window.Android || {
-  isForeground: () => true, copy: t => navigator.clipboard && navigator.clipboard.writeText(t),
-  notify() {}, cancelNotify() {}, vibrate() {}, setCallMode() {}, setSpeaker() {},
-  saveFile: () => 'Chỉ lưu được trong app Android', clearWebStorage() {}, exitApp: () => location.reload(),
+  ready: (async () => { try { await WebStore.open(); } catch (e) { } })(),
+  isForeground: () => document.visibilityState === 'visible',
+  copy: t => { try { navigator.clipboard.writeText(t); } catch (e) { } },
+  notify(title, text) { try { if (document.visibilityState !== 'visible' && window.Notification && Notification.permission === 'granted') new Notification(title, { body: text }); } catch (e) { } },
+  cancelNotify() {}, vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } }, setCallMode() {}, setSpeaker() {},
+  saveFile(name, mime, data64) {
+    try {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([unb64(data64)], { type: mime || 'application/octet-stream' }));
+      a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      return 'Đang tải file về máy';
+    } catch (e) { return 'Lỗi: ' + e.message; }
+  },
+  clearWebStorage() {}, exitApp: () => location.reload(),
   getLanIps: () => '',
-  secureGet: k => { try { return localStorage.getItem('sec_' + k) || ''; } catch (e) { return ''; } },
-  secureSet: (k, v) => { try { localStorage.setItem('sec_' + k, v); } catch (e) { } return true; }
+  secureGet: k => WebStore.get(k),
+  secureSet: (k, v) => WebStore.set(k, v)
 };
 const MAX_FILE = 50 * 1024 * 1024;
 

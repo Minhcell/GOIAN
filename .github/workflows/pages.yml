@@ -1,0 +1,31 @@
+name: Web (iPhone)
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'app/src/main/assets/**', '.github/workflows/pages.yml' ]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chuẩn bị trang
+        env:
+          SRV: ${{ secrets.GOIAN_SERVER }}
+          T: ${{ secrets.METERED_TURN_URL }}
+        run: |
+          mkdir site && cp -r app/src/main/assets/* site/
+          if [ -n "$SRV" ]; then H=$(echo "$SRV" | sed -e 's#^https\?://##' -e 's#/.*$##'); sed -i "s/__GOIAN_SERVER__/$H/" site/core.js; fi
+          if [ -n "$T" ]; then python3 -c "import os;p='site/core.js';s=open(p).read().replace('__GOIAN_TURN__',os.environ['T'].strip());open(p,'w').write(s)"; fi
+          touch site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: d
+        uses: actions/deploy-pages@v4

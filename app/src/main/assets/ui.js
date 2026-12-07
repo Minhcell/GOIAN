@@ -236,6 +236,7 @@ function openChat(num) {
 }
 function goHome() { S.cur = null; show('home'); render(); }
 function dialAction(kind) {
+  if (!IS_APP && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (e) { } }
   const num = cleanNum($('dialIn').value);
   if (!NUM_RE.test(num)) { toast('Số điện thoại gồm 10 số'); return; }
   if (num === S.myNum) { toast('Đây là số của chính bạn'); return; }
@@ -373,5 +374,10 @@ window.handleBack = function () {
   if (S.cur) { goHome(); return true; }
   return false;
 };
-window.onAppForeground = function () { if (S.cur) { S.cur.unread = 0; renderMsgs(); } render(); if (S.peer && S.peer.destroyed) startPeer(); };
+window.onAppForeground = function () {
+  if (S.cur) { S.cur.unread = 0; renderMsgs(); } render();
+  if (S.peer && S.peer.destroyed) startPeer();
+  else if (S.peer && S.peer.disconnected) { try { S.peer.reconnect(); } catch (e) { startPeer(); } }
+};
+if (!IS_APP) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onAppForeground(); });
 window.onAppBackground = function () { if (S.set.panic && !S.picking && !S.call) wipeAll(); };
