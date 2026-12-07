@@ -10,9 +10,12 @@ const out = [];
 try {
   const A = await mk('A'), B = await mk('B');
   out.push('online=' + await A.evaluate(() => S.online) + '/' + await B.evaluate(() => S.online), 'hasTurn=' + await A.evaluate(() => S.hasTurn), 'relayPolicy=' + await A.evaluate(() => S.relayPolicy));
+  for (const [n, P] of [['A', A], ['B', B]]) await P.evaluate(n => { window.__log = []; S.peer.socket.on('message', m => window.__log.push('in:' + m.type + (m.src ? ':' + m.src.slice(0, 5) : ''))); S.peer.on('error', e => window.__log.push('err:' + e.type + ':' + String(e.message).slice(0, 60))); S.peer.on('connection', c => window.__log.push('conn-event')); const os = S.peer.socket.send.bind(S.peer.socket); S.peer.socket.send = d => { window.__log.push('out:' + d.type); return os(d); }; }, n);
+  out.push('ids=' + await A.evaluate(() => S.peer.id.length + ':' + S.peer.open));
   const nb = await B.evaluate(() => S.myNum);
   await A.evaluate(n => openChat(n), nb);
   await A.waitForTimeout(15000);
+  out.push('Alog=' + await A.evaluate(() => window.__log.slice(0, 15).join(',')), 'Blog=' + await B.evaluate(() => window.__log.slice(0, 15).join(',')));
   out.push('ready=' + await A.evaluate(() => ready(S.cur)), 'direct=' + await A.evaluate(() => direct(S.cur)), 'relayLink=' + await A.evaluate(() => linkReady(S.cur.rl)), 'conn.open=' + await A.evaluate(() => !!(S.cur.conn && S.cur.conn.open)));
   await A.evaluate(() => { document.getElementById('txt').value = 'hello'; sendText(); });
   await A.waitForTimeout(4000);
