@@ -69,12 +69,34 @@ function clearTab(kind) {
 }
 function trashMenu() {
   if (S.tab === 'book') return ask('Xóa danh bạ?', 'Xóa toàn bộ tên đã lưu (chỉ trên máy này).', [['Hủy', ''], ['Xóa', 'r', () => { S.contacts.forEach(c => c.alias = ''); storeSaved(); render(); }]]);
-  const names = { msg: 'Tin nhắn', voice: 'Gọi thoại', video: 'Gọi video' };
-  ask('Xóa lịch sử', 'Xóa ở cả máy bạn và máy người kia.', [
-    ['Xóa tab ' + names[S.tab], 'r', () => clearTab(S.tab)],
-    ['Xóa tất cả', 'r', () => { clearTab('msg'); clearTab('voice'); clearTab('video'); toast('Đã xóa tất cả lịch sử'); }],
-    ['Hủy', '']
-  ]);
+  wipeDialog(S.tab);
+}
+/* Chọn mục cần xóa — xóa trên máy mình và máy người kia */
+function wipeDialog(pre) {
+  const nMsg = Array.from(S.contacts.values()).filter(c => c.ch || c.msgs.length).length + S.groups.size;
+  const nVoice = (S.calls || []).filter(x => x.kind === 'voice').length;
+  const nVideo = (S.calls || []).filter(x => x.kind === 'video').length;
+  const row = (k, label, n) => '<label class="gchk"><input type="checkbox" class="wsel" value="' + k + '"' + (pre === k || pre === 'all' ? ' checked' : '') + '> ' + label + ' <small style="color:var(--mut);margin-left:auto">' + n + '</small></label>';
+  $('mt').textContent = 'Xóa cả hai phía';
+  $('mp').textContent = 'Chọn mục cần xóa. Xóa trên máy bạn và máy người kia (nhóm: chỉ trưởng/phó nhóm xóa được cho mọi người).';
+  $('mp').style.display = 'block';
+  $('mx').innerHTML = '<label class="gchk"><input type="checkbox" id="wAll"' + (pre === 'all' ? ' checked' : '') + '> <b>Chọn tất cả</b></label>' +
+    row('msg', '💬 Tin nhắn', nMsg) + row('voice', '📞 Cuộc gọi', nVoice) + row('video', '🎥 Cuộc gọi video', nVideo);
+  const sel = () => Array.from(document.querySelectorAll('.wsel'));
+  $('wAll').onchange = e => sel().forEach(x => x.checked = e.target.checked);
+  sel().forEach(x => x.onchange = () => { $('wAll').checked = sel().every(y => y.checked); });
+  $('wAll').checked = sel().every(y => y.checked);
+  const mb = $('mb'); mb.innerHTML = ''; mb.style.flexWrap = 'nowrap';
+  const bc = document.createElement('button'); bc.className = 'btn'; bc.textContent = 'Hủy'; bc.onclick = () => $('modal').classList.remove('on');
+  const bo = document.createElement('button'); bo.className = 'btn r'; bo.textContent = 'Xóa cả hai phía'; bo.onclick = () => {
+    const ks = sel().filter(x => x.checked).map(x => x.value);
+    if (!ks.length) { toast('Chưa chọn mục nào'); return; }
+    $('modal').classList.remove('on');
+    ks.forEach(k => clearTab(k));
+    toast('Đã xóa ' + ks.map(k => ({ msg: 'tin nhắn', voice: 'cuộc gọi', video: 'cuộc gọi video' })[k]).join(', ') + ' ở cả hai phía');
+  };
+  mb.appendChild(bc); mb.appendChild(bo);
+  $('modal').classList.add('on');
 }
 function setTab(t) { S.tab = t; if (t !== 'msg') S.missed[t] = 0; render(); }
 
