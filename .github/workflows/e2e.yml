@@ -1,0 +1,19 @@
+name: E2E public
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'tools/e2e_public.mjs', '.github/workflows/e2e.yml', 'app/src/main/assets/**' ]
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: cd tools && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - run: |
+          cd tools
+          R=$(node e2e_public.mjs ../app/src/main/assets 2>&1 | tail -c 3000 | tr '\n' ' ')
+          echo "::warning::RESULT ${R:0:1000}"
+          echo "::warning::RESULT2 ${R:1000:1000}"
+          echo "::warning::RESULT3 ${R:2000:1000}"
