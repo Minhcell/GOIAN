@@ -1,11 +1,11 @@
-# Gọi Ẩn
+# Gọi Mã Hóa
 
 App Android nhắn tin, gọi thoại, gọi video, gửi ảnh/file **ẩn danh bằng số ảo**, không cần kết bạn, **không lưu dữ liệu trên bất kỳ máy nào**.
 
 **Tải APK:** https://github.com/Minhcell/GOIAN/releases/latest/download/GoiAn.apk
 
 ## Cách dùng
-1. Mở app → app tự tạo **số ảo 16 ký tự** (xem trong ⚙️ Cài đặt).
+1. Mở app → app tự tạo **số 10 số theo đầu số 4 nhà mạng** (xem trong ⚙️ Cài đặt).
 2. Gửi số ảo cho người kia (bấm *Sao chép*).
 3. Nhập số ảo của người kia → **Nhắn tin / Gọi / Video**.
 4. Xong việc: bấm **⏻ Thoát & xóa** → toàn bộ dữ liệu trong RAM bị xóa, app tắt hẳn.

@@ -92,12 +92,12 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}
-          name: Gọi Ẩn v2.0.${{ github.run_number }}
+          tag_name: v3.0.${{ github.run_number }}
+          name: Gọi Ẩn v3.0.${{ github.run_number }}
           make_latest: true
           files: GoiAn.apk
           body: |
-            Gọi Ẩn — nhắn tin, gọi thoại, gọi video ẩn danh bằng số ảo, không lưu dữ liệu.
+            Gọi Mã Hóa — nhắn tin, gọi thoại, gọi video ẩn danh bằng số ảo, không lưu dữ liệu.
             Tải file **GoiAn.apk** bên dưới và cài lên điện thoại Android (7.0 trở lên).
 
   e2e:

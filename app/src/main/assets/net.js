@@ -246,6 +246,7 @@ function flushReady(c) {
   c.waiters.splice(0).forEach(f => { clearTimeout(f.__t); f(true); });
   const q = c.queue.splice(0);
   q.forEach(o => rawSend(c, o));
+  if (c.pend && c.pend.length) setTimeout(() => (c.pend || []).forEach(o => rawSend(c, o)), 500);
   render();
 }
 async function rawSend(c, o) {
@@ -296,8 +297,14 @@ async function onData(c, link, d) {
         if (!link.dh) link.dh = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
         const theirDh = await crypto.subtle.importKey('raw', unb64(d.dh), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
         link.key = await crypto.subtle.deriveKey({ name: 'ECDH', public: theirDh }, link.dh.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        // Ghim khóa: số đã lưu mà khóa khác = có người giả mạo số này
+        if (c.pinned && c.pinned !== d.pub) {
+          toast('⚠️ Phát hiện máy lạ giả mạo số ' + fmtNum(num) + ' — đã chặn', 5000);
+          throw new Error('pin');
+        }
         if (!c.num) { c.num = num; S.contacts.set(num, c); }
         if (c.pub && c.pub !== d.pub) sysMsg(c, '⚠️ Khóa của số này đã thay đổi. Hãy so lại mã an toàn.');
+        if (!c.pinned) { c.pinned = d.pub; if (c.saved) storeSaved(); }
         c.pub = d.pub; link.verified = true;
         c.safety = await safetyPair(b64(S.pubRaw), d.pub);
         link.send({ t: 'ok' });
@@ -340,14 +347,18 @@ async function onData(c, link, d) {
       return;
     }
     case 'ack': { const m = c.msgs.find(x => x.id === d.id); if (m) { m.ok = true; m.fail = false; if (S.cur === c) renderMsgs(); } return; }
-    case 'del': delMsg(c, String(d.id)); return;
-    case 'clear': clearChat(c, false); sysMsg(c, 'Người kia đã xóa cuộc trò chuyện ở cả hai máy'); return;
+    case 'del': delMsg(c, String(d.id)); opAck(c, d); return;
+    case 'clear': clearChat(c, false); if (c.ch) { c.ch = false; storeSaved(); } opAck(c, d); return;
+    case 'dellog': delLog(String(d.id), false); opAck(c, d); return;
+    case 'clearlog': clearLogWith(c, d.kind === 'video' ? 'video' : 'voice', false); opAck(c, d); return;
+    case 'opok': opDone(c, String(d.oid)); return;
     case 'reject': if (S.call && S.call.c === c) endCall('Người kia từ chối cuộc gọi'); return;
     case 'busy': if (S.call && S.call.c === c) endCall('Người kia đang bận'); return;
     case 'hangup': if (S.call && S.call.c === c) endCall('Cuộc gọi đã kết thúc'); return;
     case 'cam': if (S.call && S.call.c === c) { S.call.remoteCam = !!d.on; updateCallUI(); } return;
   }
 }
+function opAck(c, d) { if (d.oid) rawSend(c, { t: 'opok', oid: String(d.oid) }); }
 function gotFile(c, id, name, mime, data, ttl) {
   id = String(id);
   if (c.msgs.some(x => x.id === id)) return;

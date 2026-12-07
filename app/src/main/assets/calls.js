@@ -31,7 +31,7 @@ async function startCall(video) {
   const c = S.cur; if (!c) return;
   if (S.call) { toast('Đang có cuộc gọi khác'); return; }
   saveContact(c); c.last = Date.now();
-  S.call = { c, video, dir: 'out', state: 'connecting', muted: false, camOff: false, speaker: video, facing: 'user', remoteCam: video };
+  S.call = { c, video, dir: 'out', cid: rid(8), t0: Date.now(), state: 'connecting', muted: false, camOff: false, speaker: video, facing: 'user', remoteCam: video };
   showCall(); updateCallUI();
   let stream;
   try { stream = await getMedia(video); }
@@ -46,7 +46,7 @@ async function startCall(video) {
   for (let i = 0; i < 16 && !direct(c) && S.call && S.call.c === c; i++) await sleep(500);
   if (!S.call || S.call.c !== c) return;
   S.call.state = 'ringing'; updateCallUI(); ring('out');
-  const mc = S.peer.call(c.route, stream, { metadata: { video } });
+  const mc = S.peer.call(c.route, stream, { metadata: { video, cid: S.call.cid } });
   if (!mc) { endCall('Không gọi được'); return; }
   S.call.mc = mc; wireMedia(mc);
   S.call.noAnswer = setTimeout(() => { if (S.call && S.call.mc === mc && S.call.state === 'ringing') { sendTo(c, { t: 'hangup' }); endCall('Không có người nghe máy'); } }, 45000);
@@ -119,11 +119,12 @@ async function onIncomingCall(mc) {
   if (S.call) { rawSend(c, { t: 'busy' }); setTimeout(() => mc.close(), 500); return; }
   c.last = Date.now(); saveContact(c);
   const video = !!(mc.metadata && mc.metadata.video);
-  S.call = { c, mc, video, dir: 'in', state: 'incoming', muted: false, camOff: false, speaker: video, facing: 'user', remoteCam: video };
+  const cid = String((mc.metadata && mc.metadata.cid) || rid(8)).slice(0, 32);
+  S.call = { c, mc, video, dir: 'in', cid, t0: Date.now(), state: 'incoming', muted: false, camOff: false, speaker: video, facing: 'user', remoteCam: video };
   wireMedia(mc);
   showCall(); updateCallUI(); ring('in');
-  NA.notify(video ? 'Cuộc gọi video đến' : 'Cuộc gọi đến', 'Gọi Ẩn', true);
-  S.call.noAnswer = setTimeout(() => { if (S.call && S.call.mc === mc && S.call.state === 'incoming') { rawSend(c, { t: 'reject' }); endCall('Cuộc gọi nhỡ từ ' + nameOf(c)); sysMsg(c, '📵 Cuộc gọi nhỡ lúc ' + hhmm(Date.now())); } }, 45000);
+  NA.notify(video ? 'Cuộc gọi video đến' : 'Cuộc gọi đến', 'Gọi Mã Hóa', true);
+  S.call.noAnswer = setTimeout(() => { if (S.call && S.call.mc === mc && S.call.state === 'incoming') { rawSend(c, { t: 'reject' }); endCall('Cuộc gọi nhỡ từ ' + nameOf(c)); } }, 45000);
   render();
 }
 
@@ -141,7 +142,7 @@ async function acceptCall() {
   NA.setCallMode(true); NA.setSpeaker(call.video);
   call.mc.answer(call.stream);
 }
-function rejectCall() { const call = S.call; if (!call) return; rawSend(call.c, { t: 'reject' }); endCall(''); }
+function rejectCall() { const call = S.call; if (!call) return; call.rejected = true; rawSend(call.c, { t: 'reject' }); endCall(''); }
 function hangup() { const call = S.call; if (!call) return; if (call.c) sendTo(call.c, { t: 'hangup' }); endCall(''); }
 
 function endCall(reason, silent) {
@@ -154,7 +155,10 @@ function endCall(reason, silent) {
   if (call.stream) call.stream.getTracks().forEach(t => t.stop());
   ['rv', 'lv', 'ra'].forEach(id => { const v = $(id); v.srcObject = null; });
   $('call').classList.remove('on');
-  if (call.start && call.c) sysMsg(call.c, (call.video ? '🎥' : '📞') + ' Cuộc gọi ' + dur(Date.now() - call.start));
+  if (call.c && call.c.num && call.cid) {
+    const kind = call.video ? 'video' : 'voice';
+    addLog({ id: call.cid, num: call.c.num, kind, dir: call.dir === 'out' ? 'out' : (call.start ? 'in' : (call.rejected ? 'rej' : 'missed')), ts: call.t0 || Date.now(), dur: call.start ? Date.now() - call.start : 0 });
+  }
   if (reason && !silent) toast(reason, 3500);
   render();
 }
@@ -239,7 +243,9 @@ async function switchCam() {
     if (!p) return;
     if (p.destroyed) startPeer();
     else if (p.disconnected) { try { p.reconnect(); } catch (e) { startPeer(); } }
-  }, 15000);
+    // lệnh xóa chưa được máy kia xác nhận → gửi lại
+    S.contacts.forEach(c => { if (c.pend && c.pend.length) { if (ready(c)) c.pend.forEach(o => rawSend(c, o)); else if (!c.connecting) { c.quiet = true; ensureConn(c, 12000).then(() => setTimeout(() => c.quiet = false, 8000)); } } });
+  }, 20000);
   // dò xem danh bạ ai đang trực tuyến (im lặng)
   setTimeout(() => S.contacts.forEach(c => { if (c.saved && !ready(c)) { c.quiet = true; ensureConn(c, 15000).then(() => setTimeout(() => c.quiet = false, 8000)); } }), 3000);
 })();

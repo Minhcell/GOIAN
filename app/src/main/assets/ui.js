@@ -3,15 +3,78 @@
 function loadSaved() {
   try {
     const arr = JSON.parse(NA.secureGet('contacts') || '[]');
-    arr.forEach(x => { if (x && NUM_RE.test(x.n) && x.n !== S.myNum) { const c = contactByNum(x.n); c.saved = true; c.alias = String(x.a || '').slice(0, 30); c.last = +x.t || 0; } });
+    arr.forEach(x => {
+      if (!x || !NUM_RE.test(x.n) || x.n === S.myNum) return;
+      const c = contactByNum(x.n);
+      c.saved = true; c.alias = String(x.a || '').slice(0, 30); c.last = +x.t || 0;
+      c.pinned = x.p || null; c.ch = !!x.ch; c.pend = Array.isArray(x.d) ? x.d.slice(0, 50) : [];
+    });
   } catch (e) { }
+  try { S.calls = JSON.parse(NA.secureGet('calllog') || '[]').filter(x => x && NUM_RE.test(x.num)).slice(0, 300); } catch (e) { S.calls = []; }
 }
 function storeSaved() {
   const arr = [];
-  S.contacts.forEach(c => { if (c.saved && c.num) arr.push({ n: c.num, a: c.alias || '', t: c.last || 0 }); });
+  S.contacts.forEach(c => { if ((c.saved || (c.pend && c.pend.length)) && c.num) arr.push({ n: c.num, a: c.alias || '', t: c.last || 0, p: c.pinned || '', ch: c.ch ? 1 : 0, d: c.pend || [] }); });
   NA.secureSet('contacts', JSON.stringify(arr));
 }
+function storeCalls() { NA.secureSet('calllog', JSON.stringify((S.calls || []).slice(0, 300))); }
 function saveContact(c) { if (!c.num || c.saved) return; c.saved = true; storeSaved(); }
+
+/* gửi lệnh xóa: nếu người kia đang ngoại tuyến thì giữ lại (mã hóa) và gửi khi gặp lại */
+function sendOrPend(c, o) {
+  o.oid = rid(6);
+  c.pend = (c.pend || []);
+  if (o.t === 'clear' || o.t === 'clearlog') c.pend = c.pend.filter(x => !(x.t === o.t && x.kind === o.kind));
+  c.pend.push(o); storeSaved();
+  if (ready(c)) rawSend(c, o);
+  else { c.quiet = true; ensureConn(c, 15000).then(() => setTimeout(() => c.quiet = false, 8000)); }
+}
+function opDone(c, oid) {
+  if (!c.pend || !c.pend.length) return;
+  const n = c.pend.length;
+  c.pend = c.pend.filter(x => x.oid !== oid);
+  if (c.pend.length !== n) storeSaved();
+}
+
+/* ---------------- lịch sử cuộc gọi (mã hóa Keystore) ---------------- */
+function addLog(e) {
+  S.calls = (S.calls || []).filter(x => x.id !== e.id);
+  S.calls.unshift(e); storeCalls();
+  const c = contactByNum(e.num); saveContact(c);
+  if (e.dir === 'missed' && S.tab !== e.kind) S.missed[e.kind] = (S.missed[e.kind] || 0) + 1;
+  render();
+}
+function delLog(id, tell) {
+  const e = (S.calls || []).find(x => x.id === id); if (!e) return;
+  S.calls = S.calls.filter(x => x.id !== id); storeCalls();
+  if (tell) sendOrPend(contactByNum(e.num), { t: 'dellog', id });
+  render();
+}
+function clearLogWith(c, kind, tell) {
+  S.calls = (S.calls || []).filter(x => !(x.num === c.num && x.kind === kind)); storeCalls();
+  if (tell) sendOrPend(c, { t: 'clearlog', kind });
+  render();
+}
+function clearTab(kind) {
+  if (kind === 'msg') {
+    Array.from(S.contacts.values()).filter(c => c.ch || c.msgs.length).forEach(c => { clearChat(c, true); c.ch = false; });
+    storeSaved();
+  } else {
+    const nums = new Set(S.calls.filter(x => x.kind === kind).map(x => x.num));
+    nums.forEach(n => clearLogWith(contactByNum(n), kind, true));
+    S.missed[kind] = 0;
+  }
+  render();
+}
+function trashMenu() {
+  const names = { msg: 'Tin nhắn', voice: 'Gọi thoại', video: 'Gọi video' };
+  ask('Xóa lịch sử', 'Xóa ở cả máy bạn và máy người kia.', [
+    ['Xóa tab ' + names[S.tab], 'r', () => clearTab(S.tab)],
+    ['Xóa tất cả', 'r', () => { clearTab('msg'); clearTab('voice'); clearTab('video'); toast('Đã xóa tất cả lịch sử'); }],
+    ['Hủy', '']
+  ]);
+}
+function setTab(t) { S.tab = t; if (t !== 'msg') S.missed[t] = 0; render(); }
 
 /* ---------------- tin nhắn ---------------- */
 function addMsg(c, m) {
@@ -19,7 +82,7 @@ function addMsg(c, m) {
   if (c.msgs.length > 500) { const old = c.msgs.shift(); if (old.file && old.file.url) URL.revokeObjectURL(old.file.url); }
   if (m.ttl > 0) setTimeout(() => delMsg(c, m.id), m.ttl * 1000);
   if (S.cur !== c && m.from === 'them') c.unread++;
-  if (m.from !== 'sys') { c.last = Date.now(); saveContact(c); }
+  if (m.from !== 'sys') { c.last = Date.now(); if (!c.ch) { c.ch = true; c.saved = true; storeSaved(); } else saveContact(c); }
   if (S.cur === c) renderMsgs(); else render();
 }
 function sysMsg(c, text) { c.msgs.push({ id: rid(6), from: 'sys', text, ts: Date.now() }); if (S.cur === c) renderMsgs(); }
@@ -32,13 +95,13 @@ function delMsg(c, id) {
 }
 function clearChat(c, tellPeer) {
   c.msgs.forEach(wipeMsg); c.msgs = []; c.unread = 0;
-  if (tellPeer) sendTo(c, { t: 'clear' });
+  if (tellPeer) sendOrPend(c, { t: 'clear' });
   if (S.cur === c) renderMsgs(); render();
 }
 function notifyMsg(c) {
   if (S.cur === c && NA.isForeground()) return;
   NA.vibrate(120);
-  NA.notify('Gọi Ẩn', 'Bạn có tin nhắn mới', false);
+  NA.notify('Gọi Mã Hóa', 'Bạn có tin nhắn mới', false);
 }
 async function sendText() {
   const t = $('txt'); const text = t.value.trim();
@@ -77,21 +140,61 @@ function viewImg(url) { const v = $('viewer'); v.innerHTML = '<img src="' + url 
 /* ---------------- giao diện ---------------- */
 function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
 function setMyStatus(cls, t) { $('mydot').className = 'dot ' + cls; $('mydot').title = t; $('mystat').textContent = t; }
-function showMyNum() { $('mynum').textContent = fmtNum(S.myNum); $('mySafety').textContent = S.mySafety; }
+function showMyNum() { $('mynum').textContent = fmtNum(S.myNum); $('mycarrier').textContent = carrierOf(S.myNum); $('mySafety').textContent = S.mySafety; }
+function ago(t) {
+  const d = new Date(t), now = new Date();
+  return d.toDateString() === now.toDateString() ? hhmm(t) : d.getDate() + '/' + (d.getMonth() + 1) + ' ' + hhmm(t);
+}
 function render() {
   const list = $('list');
-  const arr = Array.from(S.contacts.values()).filter(c => c.num && (c.saved || c.msgs.length)).sort((a, b) => b.last - a.last);
-  if (!arr.length) list.innerHTML = '<div class="empty">Chưa có liên hệ.<br>Nhập số ảo của người kia ở trên để bắt đầu.<br><small>Số ảo của bạn xem trong ⚙️ Cài đặt.</small></div>';
-  else list.innerHTML = arr.map(c => {
-    const last = c.msgs.filter(m => m.from !== 'sys').slice(-1)[0];
-    const prev = last ? (last.from === 'me' ? 'Bạn: ' : '') + (last.file ? '📎 ' + last.file.name : last.text) : (ready(c) ? 'Đang trực tuyến' : '');
-    return '<div class="item" onclick="openChat(\'' + c.num + '\')" oncontextmenu="contactMenu(\'' + c.num + '\');return false">' +
-      '<div class="av">' + esc((c.alias || c.num)[0].toUpperCase()) + '<span class="dot ' + (ready(c) ? 'on' : (c.connecting ? 'wait' : '')) + '"></span></div>' +
-      '<div class="it"><b>' + esc(nameOf(c)) + '</b><small>' + esc(prev) + '</small></div>' +
-      (c.unread ? '<span class="badge">' + c.unread + '</span>' : '') +
-      '<button class="ib sm" onclick="event.stopPropagation();contactMenu(\'' + c.num + '\')">⋮</button></div>';
-  }).join('');
+  S.tab = S.tab || 'msg';
+  const unread = Array.from(S.contacts.values()).reduce((n, c) => n + (c.unread || 0), 0);
+  [['msg', unread], ['voice', S.missed.voice || 0], ['video', S.missed.video || 0]].forEach(([t, n]) => {
+    const el = $('tab_' + t); if (!el) return;
+    el.classList.toggle('on', S.tab === t);
+    el.querySelector('i').textContent = n ? n : '';
+  });
+  let html = '';
+  if (S.tab === 'msg') {
+    const arr = Array.from(S.contacts.values()).filter(c => c.num && (c.ch || c.msgs.length)).sort((a, b) => b.last - a.last);
+    html = arr.map(c => {
+      const last = c.msgs.filter(m => m.from !== 'sys').slice(-1)[0];
+      const prev = last ? (last.from === 'me' ? 'Bạn: ' : '') + (last.file ? '📎 ' + last.file.name : last.text) : '';
+      return '<div class="item" onclick="openChat(\'' + c.num + '\')" oncontextmenu="contactMenu(\'' + c.num + '\');return false">' +
+        '<div class="av">' + esc((c.alias || '#')[0].toUpperCase()) + '<span class="dot ' + (ready(c) ? 'on' : (c.connecting ? 'wait' : '')) + '"></span></div>' +
+        '<div class="it"><b>' + esc(nameOf(c)) + '</b><small>' + esc(prev) + '</small></div>' +
+        (c.unread ? '<span class="badge">' + c.unread + '</span>' : '') +
+        '<button class="ib sm" onclick="event.stopPropagation();contactMenu(\'' + c.num + '\')">⋮</button></div>';
+    }).join('');
+  } else {
+    const arr = (S.calls || []).filter(x => x.kind === S.tab);
+    html = arr.map(e => {
+      const c = contactByNum(e.num);
+      const icon = e.dir === 'out' ? '<span class="cd out">↗</span>' : e.dir === 'in' ? '<span class="cd in">↙</span>' : '<span class="cd miss">↙</span>';
+      const info = e.dur ? dur(e.dur) : ({ missed: 'Gọi nhỡ', rej: 'Đã từ chối', out: 'Không trả lời' }[e.dir] || '');
+      return '<div class="item" onclick="redial(\'' + e.id + '\')">' +
+        '<div class="av">' + (e.kind === 'video' ? '🎥' : '📞') + '</div>' +
+        '<div class="it"><b' + (e.dir === 'missed' ? ' style="color:var(--red)"' : '') + '>' + esc(nameOf(c)) + '</b><small>' + icon + ' ' + ago(e.ts) + (info ? ' · ' + info : '') + '</small></div>' +
+        '<button class="ib sm" onclick="event.stopPropagation();logMenu(\'' + e.id + '\')">⋮</button></div>';
+    }).join('');
+  }
+  list.innerHTML = html;
   if (S.cur) renderChatHead();
+}
+function redial(id) {
+  const e = (S.calls || []).find(x => x.id === id); if (!e) return;
+  openChat(e.num); startCall(e.kind === 'video');
+}
+function logMenu(id) {
+  const e = (S.calls || []).find(x => x.id === id); if (!e) return;
+  const c = contactByNum(e.num);
+  ask(nameOf(c), fmtNum(e.num), [
+    ['📞 Gọi thoại', '', () => { openChat(e.num); startCall(false); }],
+    ['🎥 Gọi video', '', () => { openChat(e.num); startCall(true); }],
+    ['💬 Nhắn tin', '', () => openChat(e.num)],
+    ['🗑 Xóa mục này (2 bên)', 'r', () => delLog(id, true)],
+    ['Đóng', '']
+  ]);
 }
 function linkLabel(c) {
   if (direct(c)) return S.relayPolicy ? '🔒 Mã hóa · đang ẩn IP' : '🔒 Mã hóa · nối thẳng';
@@ -108,7 +211,7 @@ function ttlText(s) { return s >= 3600 ? s / 3600 + ' giờ' : s >= 60 ? s / 60 
 function renderMsgs() {
   const c = S.cur; if (!c) return;
   const box = $('msgs');
-  if (!c.msgs.length) box.innerHTML = '<div class="m sys">Tin nhắn chỉ nằm trong RAM, thoát app là mất.<br>Nhấn giữ tin để xóa ở cả hai máy.' + (S.set.ttl ? '<br>⏱ Tự xóa sau ' + ttlText(S.set.ttl) : '') + '</div>';
+  if (!c.msgs.length) box.innerHTML = S.set.ttl ? '<div class="m sys">⏱ ' + ttlText(S.set.ttl) + '</div>' : '';
   else box.innerHTML = c.msgs.map(m => {
     if (m.from === 'sys') return '<div class="m sys">' + esc(m.text) + '</div>';
     let inner;
@@ -134,7 +237,7 @@ function openChat(num) {
 function goHome() { S.cur = null; show('home'); render(); }
 function dialAction(kind) {
   const num = cleanNum($('dialIn').value);
-  if (!NUM_RE.test(num)) { toast('Số ảo gồm 16 ký tự (0-9, A-F)'); return; }
+  if (!NUM_RE.test(num)) { toast('Số điện thoại gồm 10 số'); return; }
   if (num === S.myNum) { toast('Đây là số của chính bạn'); return; }
   $('dialIn').value = '';
   const c = contactByNum(num); saveContact(c); c.last = Date.now(); storeSaved();
@@ -142,25 +245,25 @@ function dialAction(kind) {
   if (kind === 'voice') startCall(false);
   if (kind === 'video') startCall(true);
 }
-$('dialIn').addEventListener('input', e => { const v = cleanNum(e.target.value).slice(0, 16); e.target.value = fmtNum(v); });
+$('dialIn').addEventListener('input', e => { const v = cleanNum(e.target.value).slice(0, 10); e.target.value = v.length === 10 ? fmtNum(v) : v; });
 const ta = $('txt');
 function autoGrow() { ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; }
 ta.addEventListener('input', autoGrow);
-function copyNum() { if (!S.myNum) return; NA.copy(fmtNum(S.myNum)); toast('Đã sao chép số ảo'); }
+function copyNum() { if (!S.myNum) return; NA.copy(S.myNum); toast('Đã sao chép số'); }
 
 function msgMenu(id) {
   const c = S.cur; const m = c && c.msgs.find(x => x.id === id); if (!m) return;
-  const btns = [['Xóa ở cả hai máy', 'r', () => { delMsg(c, id); sendTo(c, { t: 'del', id }); }]];
+  const btns = [['Xóa ở cả hai máy', 'r', () => { delMsg(c, id); sendOrPend(c, { t: 'del', id }); }]];
   if (m.text) btns.unshift(['Sao chép', '', () => { NA.copy(m.text); toast('Đã sao chép'); }]);
   btns.push(['Đóng', '']);
   ask('Tin nhắn', '', btns);
 }
 function renameContact(c) {
-  ask('Tên gợi nhớ', 'Chỉ lưu trong app (mã hóa), không vào danh bạ điện thoại.', [['Hủy', ''], ['Lưu', 'g', () => { c.alias = ($('askIn').value || '').trim().slice(0, 30); saveContact(c); storeSaved(); render(); }]], c.alias);
+  ask('Tên gợi nhớ', '', [['Hủy', ''], ['Lưu', 'g', () => { c.alias = ($('askIn').value || '').trim().slice(0, 30); saveContact(c); storeSaved(); render(); }]], c.alias);
 }
 function deleteContact(c) {
-  ask('Xóa liên hệ?', 'Xóa số này khỏi app và xóa toàn bộ tin nhắn ở CẢ HAI máy.', [['Hủy', ''], ['Xóa', 'r', () => {
-    clearChat(c, true); c.saved = false; c.alias = ''; storeSaved();
+  ask('Xóa liên hệ?', 'Xóa số này, tin nhắn và lịch sử gọi ở CẢ HAI máy.', [['Hủy', ''], ['Xóa', 'r', () => {
+    clearChat(c, true); clearLogWith(c, 'voice', true); clearLogWith(c, 'video', true); c.ch = false; c.saved = false; c.alias = ''; storeSaved();
     if (S.cur === c) goHome(); render();
   }]]);
 }
@@ -219,7 +322,7 @@ function saveSetting(k, v) { S.set[k] = v; storeSettings(); }
 async function toggleSetting(k) {
   S.set[k] = !S.set[k]; storeSettings();
   if (k === 'keep') {
-    if (S.set.keep) { await persistIdentity(); toast('Số ảo được giữ đến khi gỡ app'); }
+    if (S.set.keep) { await persistIdentity(); toast('Số được giữ đến khi gỡ app'); }
     else { NA.secureSet('identity', ''); toast('Lần mở app sau sẽ có số mới'); }
   }
   if (k === 'hideIp') { closeAllConns(); startPeer(); }
@@ -239,7 +342,7 @@ function closeAllConns() {
 }
 function confirmNewNumber() {
   if (S.call) { toast('Đang trong cuộc gọi'); return; }
-  ask('Đổi sang số ảo mới?', 'Số hiện tại bị hủy vĩnh viễn, tin nhắn trong phiên bị xóa. Danh bạ vẫn giữ.', [['Hủy', ''], ['Đổi số', 'r', async () => {
+  ask('Đổi sang số mới?', 'Số hiện tại bị hủy vĩnh viễn, tin nhắn trong phiên bị xóa. Danh bạ vẫn giữ.', [['Hủy', ''], ['Đổi số', 'r', async () => {
     S.byRoute.forEach(c => clearChat(c, false));
     closeAllConns(); S.cur = null;
     await loadOrCreateIdentity(true); showMyNum(); render(); startPeer();
@@ -247,7 +350,7 @@ function confirmNewNumber() {
   }]]);
 }
 function clearSaved() {
-  ask('Xóa toàn bộ danh bạ?', 'Xóa tất cả số ảo đã lưu trong app.', [['Hủy', ''], ['Xóa', 'r', () => { S.contacts.forEach(c => { c.saved = false; c.alias = ''; }); storeSaved(); render(); toast('Đã xóa danh bạ'); }]]);
+  ask('Xóa toàn bộ danh bạ?', 'Xóa tất cả số đã lưu trong app (chỉ trên máy này).', [['Hủy', ''], ['Xóa', 'r', () => { S.contacts.forEach(c => { c.saved = false; c.alias = ''; c.ch = false; }); S.calls = []; storeCalls(); storeSaved(); render(); toast('Đã xóa danh bạ'); }]]);
 }
 function wipeAll() {
   if (S.call) endCall('', true);
@@ -260,7 +363,7 @@ function wipeAll() {
   NA.exitApp();
 }
 function confirmExit() {
-  ask('Thoát & xóa sạch?', 'Toàn bộ tin nhắn, file, cuộc gọi trong phiên bị xóa khỏi RAM, app tắt hẳn.' + (S.set.keep ? '' : '\nSố ảo hiện tại cũng bị hủy.'), [['Hủy', ''], ['Thoát & xóa', 'r', wipeAll]]);
+  ask('Thoát & xóa sạch?', 'Toàn bộ tin nhắn, file, cuộc gọi trong phiên bị xóa khỏi RAM, app tắt hẳn.' + (S.set.keep ? '' : '\nSố hiện tại cũng bị hủy.'), [['Hủy', ''], ['Thoát & xóa', 'r', wipeAll]]);
 }
 window.handleBack = function () {
   if ($('viewer').classList.contains('on')) { $('viewer').classList.remove('on'); return true; }

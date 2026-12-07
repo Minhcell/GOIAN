@@ -1,7 +1,7 @@
 'use strict';
 /* =====================================================================
-   GỌI ẨN v2 — nhắn tin / gọi thoại / gọi video ẩn danh
-   - Số ảo 16 ký tự hex (64 bit) = băm SHA-256 của khóa công khai ECDSA P-256
+   GỌI MÃ HÓA v3 — nhắn tin / gọi thoại / gọi video ẩn danh
+   - Số ảo 10 số theo đầu số 4 nhà mạng = băm SHA-256 của khóa ECDSA; khóa được ghim sau lần đầu
    - Máy chủ chỉ thấy MÃ ĐỊNH TUYẾN (băm 160 bit của số ảo), không thấy số ảo
    - Chế độ ẩn IP: mọi đường truyền đi qua máy chủ chuyển tiếp TURN,
      người bên kia không bao giờ biết IP của bạn
@@ -34,9 +34,18 @@ function b64(buf) { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i
 function unb64(s) { const b = atob(s); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
 function hexOf(a) { return Array.from(a, x => x.toString(16).padStart(2, '0')).join(''); }
 function rid(n = 16) { return hexOf(crypto.getRandomValues(new Uint8Array(n))); }
-function fmtNum(n) { return n ? n.match(/.{1,4}/g).join('-') : ''; }
-function cleanNum(s) { return (s || '').toUpperCase().replace(/[^0-9A-F]/g, ''); }
-const NUM_RE = /^[0-9A-F]{16}$/;
+/* Số điện thoại ảo 10 số theo đầu số 4 nhà mạng (Viettel, Vinaphone, MobiFone, Vietnamobile) */
+const CARRIERS = [
+  ['Viettel', ['086', '096', '097', '098', '032', '033', '034', '035', '036', '037', '038', '039']],
+  ['Vinaphone', ['088', '091', '094', '081', '082', '083', '084', '085']],
+  ['MobiFone', ['089', '090', '093', '070', '076', '077', '078', '079']],
+  ['Vietnamobile', ['092', '056', '058']]
+];
+const PREFIXES = CARRIERS.flatMap(([, p]) => p);
+function carrierOf(n) { const c = CARRIERS.find(([, p]) => p.includes(String(n).slice(0, 3))); return c ? c[0] : ''; }
+function fmtNum(n) { return n ? String(n).replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3') : ''; }
+function cleanNum(s) { return (s || '').replace(/\D/g, ''); }
+const NUM_RE = /^0\d{9}$/;
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function hhmm(t) { const d = new Date(t); return d.getHours().toString().padStart(2, '0') + ':' + d.getMinutes().toString().padStart(2, '0'); }
 function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
@@ -84,13 +93,19 @@ const S = {
   keys: null, pubRaw: null, myNum: '', myRoute: '', mySafety: '',
   peer: null, online: false, hasTurn: false, relayPolicy: false,
   byRoute: new Map(), contacts: new Map(),
-  cur: null, call: null, picking: false, reconnectTimer: null
+  cur: null, call: null, picking: false, reconnectTimer: null,
+  calls: [], tab: 'msg', missed: {}
 };
 function storeSettings() { try { localStorage.setItem('goian_set', JSON.stringify(S.set)); } catch (e) { } }
 
 /* ---------------- danh tính & số ảo ---------------- */
 async function hashBytes(raw) { return new Uint8Array(await crypto.subtle.digest('SHA-256', raw)); }
-async function numFromPub(raw) { return hexOf((await hashBytes(raw)).slice(0, 8)).toUpperCase(); }
+async function numFromPub(raw) {
+  const h = await hashBytes(raw);
+  const pre = PREFIXES[((h[0] << 8) | h[1]) % PREFIXES.length];
+  let n = 0n; for (let i = 2; i < 10; i++) n = (n << 8n) | BigInt(h[i]);
+  return pre + (n % 10000000n).toString().padStart(7, '0');
+}
 async function safetyFromPub(raw) { return hexOf((await hashBytes(raw)).slice(8, 20)).toUpperCase().match(/.{4}/g).join(' '); }
 async function safetyPair(a, b) {
   const [x, y] = [a, b].sort();

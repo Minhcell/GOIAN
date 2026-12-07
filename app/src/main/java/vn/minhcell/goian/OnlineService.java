@@ -21,7 +21,7 @@ public class OnlineService extends Service {
         Notification.Builder nb = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
         Notification n = nb.setSmallIcon(android.R.drawable.presence_online)
-                .setContentTitle("Gọi Ẩn đang trực tuyến")
+                .setContentTitle("Gọi Mã Hóa đang trực tuyến")
                 .setContentText("Mở app → Thoát & xóa để tắt hẳn")
                 .setContentIntent(pi)
                 .setOngoing(true)

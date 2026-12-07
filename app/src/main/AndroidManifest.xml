@@ -23,7 +23,7 @@
         android:dataExtractionRules="@xml/no_backup"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
-        android:label="Gọi Ẩn"
+        android:label="Gọi Mã Hóa"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:hardwareAccelerated="true">
 

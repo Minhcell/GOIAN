@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Gọi Ẩn</title>
+<title>Gọi Mã Hóa</title>
 <style>
 :root{--bg:#0b1220;--card:#131c2e;--card2:#1b2740;--line:#24324f;--tx:#e6edf7;--mut:#8a9bb8;--ac:#22c55e;--ac2:#16a34a;--red:#ef4444;--blue:#3b82f6;--me:#1d4ed8;--them:#1f2b45}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -87,6 +87,12 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .ib.sm{width:32px;height:32px;font-size:16px;color:var(--mut)}
 .dialrow{display:flex;gap:6px;margin-top:8px}.dialrow .btn{padding:10px 6px}
 .numbig{font-size:24px;font-weight:700;letter-spacing:1px;font-family:monospace;text-align:center;padding:6px 0}
+.tabs{display:flex;gap:4px;align-items:center;margin:4px 0 10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tab{flex:1;background:transparent;padding:9px 4px;border-radius:9px;color:var(--mut);font-size:14px;position:relative;white-space:nowrap}
+.tab.on{background:var(--card2);color:var(--tx);font-weight:600}
+.tab i{font-style:normal;background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 5px;margin-left:3px}
+.tab i:empty{display:none}
+.cd{font-weight:700}.cd.out{color:var(--ac)}.cd.in{color:var(--blue)}.cd.miss{color:var(--red)}
 </style>
 </head>
 <body>
@@ -94,18 +100,24 @@ input:focus,textarea:focus{border-color:var(--ac)}
 <!-- HOME -->
 <div class="screen on" id="home">
   <div class="top">
-    <h1>🔒 Gọi Ẩn <span class="dot wait" id="mydot"></span></h1>
+    <h1>🔒 Gọi Mã Hóa <span class="dot wait" id="mydot"></span></h1>
     <button class="ib" onclick="openSettings()" title="Cài đặt">⚙️</button>
     <button class="ib" onclick="confirmExit()" title="Thoát & xóa">⏻</button>
   </div>
   <div class="body">
     <div class="card" style="padding:10px">
-      <input id="dialIn" class="dial" maxlength="19" placeholder="Nhập số ảo" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <input id="dialIn" class="dial" maxlength="12" inputmode="numeric" placeholder="Nhập số điện thoại" autocomplete="off" spellcheck="false">
       <div class="dialrow">
         <button class="btn g" onclick="dialAction('chat')">💬 Nhắn</button>
         <button class="btn b" onclick="dialAction('voice')">📞 Gọi</button>
         <button class="btn b" onclick="dialAction('video')">🎥 Video</button>
       </div>
+    </div>
+    <div class="tabs">
+      <button id="tab_msg" class="tab on" onclick="setTab('msg')">💬 Tin nhắn<i></i></button>
+      <button id="tab_voice" class="tab" onclick="setTab('voice')">📞 Gọi<i></i></button>
+      <button id="tab_video" class="tab" onclick="setTab('video')">🎥 Video<i></i></button>
+      <button class="ib sm" onclick="trashMenu()" title="Xóa lịch sử">🗑</button>
     </div>
     <div id="list"></div>
   </div>
@@ -140,7 +152,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
   </div>
   <div class="body">
     <div class="card">
-      <div class="lbl">Số ảo của tôi</div>
+      <div class="lbl">Số của tôi <span id="mycarrier" style="float:right"></span></div>
       <div class="numbig" id="mynum">—</div>
       <div class="st" style="justify-content:center"><span id="mystat">Đang kết nối…</span></div>
       <div class="row" style="margin-top:10px">
@@ -154,7 +166,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
         <button class="tg" id="tg_hideIp" onclick="toggleSetting('hideIp')"></button>
       </div>
       <div class="sw">
-        <div><b>Giữ số ảo đến khi gỡ app</b><small>Tắt: mỗi lần mở app có số mới.</small></div>
+        <div><b>Giữ số đến khi gỡ app</b><small>Tắt: mỗi lần mở app có số mới.</small></div>
         <button class="tg" id="tg_keep" onclick="toggleSetting('keep')"></button>
       </div>
       <div class="sw">
@@ -185,7 +197,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Ẩn v2.0 · Minhcell</div>
+    <div class="copy">Gọi Mã Hóa v3.0 · Minhcell</div>
   </div>
 </div>
 
