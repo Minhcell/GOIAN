@@ -120,6 +120,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .gtile span{position:relative;z-index:2;background:#0009;padding:4px 10px;border-radius:10px;font-size:13px}
 .addbook{width:100%;margin-bottom:10px}
 .tab{font-size:13px;padding:9px 2px}
+.prow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.prow:last-child{border-bottom:0}.prow div{flex:1}.prow small{display:block;color:var(--mut);font-size:12px;line-height:1.35}.prow .btn{flex:none;padding:7px 12px}
 </style>
 </head>
 <body>
@@ -214,6 +215,10 @@ input:focus,textarea:focus{border-color:var(--ac)}
         <button class="tg" id="tg_panic" onclick="toggleSetting('panic')"></button>
       </div>
     </div>
+    <div class="card" id="permCard" style="display:none">
+      <div class="lbl">Quyền nhận cuộc gọi khi khóa máy / chạy nền</div>
+      <div id="permList"></div>
+    </div>
     <details class="card">
       <summary style="color:var(--mut);padding:2px 0">Bảo mật &amp; nâng cao</summary>
       <div class="lbl" style="margin-top:10px">Mã an toàn của tôi</div>
@@ -226,7 +231,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Mã Hóa v4.1</div>
+    <div class="copy">Gọi Mã Hóa v4.2</div>
   </div>
 </div>
 

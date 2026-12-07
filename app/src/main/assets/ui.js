@@ -356,11 +356,41 @@ function ask(title, text, buttons, inputVal) {
 }
 
 /* ---------------- cài đặt ---------------- */
+/* ---------- quyền nhận cuộc gọi (Android) ---------- */
+function permState() { try { return JSON.parse(NA.permStatus()); } catch (e) { return null; } }
+function permRows(st) {
+  const vendorName = /vivo|iqoo/.test(st.brand) ? 'Vivo' : /xiaomi|redmi|poco/.test(st.brand) ? 'Xiaomi' : /oppo|realme|oneplus/.test(st.brand) ? 'Oppo/Realme' : /huawei|honor/.test(st.brand) ? 'Huawei' : /samsung/.test(st.brand) ? 'Samsung' : '';
+  return [
+    ['overlay', st.overlay, 'Hiển thị trên ứng dụng khác', 'Để tự bật màn hình cuộc gọi khi app chạy nền / khóa máy'],
+    ['ring', st.ring && st.notif, 'Thông báo cuộc gọi', 'Bật Thông báo, Biểu ngữ / Thông báo nổi, Hiện trên màn hình khóa, Âm thanh'],
+    ['fullscreen', st.fullscreen, 'Thông báo toàn màn hình', 'Hiện cuộc gọi đè lên màn hình khóa'],
+    ['battery', st.battery, 'Pin không hạn chế', 'Không bị Android cắt mạng khi tắt màn hình'],
+    ['vendor', null, 'Quyền riêng của máy' + (vendorName ? ' ' + vendorName : ''), 'Bật: Hiện trên màn hình khóa, Bật cửa sổ khi chạy nền (pop-up nền), Tự khởi chạy']
+  ];
+}
+function renderPerms() {
+  if (!IS_APP || !NA.permStatus) return;
+  const st = permState(); if (!st) return;
+  $('permCard').style.display = 'block';
+  $('permList').innerHTML = permRows(st).map(([k, ok, t, d]) =>
+    '<div class="prow"><span>' + (ok === null ? '⚙️' : ok ? '✅' : '⚠️') + '</span><div><b>' + t + '</b><small>' + d + '</small></div>' +
+    '<button class="btn ' + (ok === false ? 'g' : '') + '" onclick="NA.openPerm(\'' + k + '\')">' + (ok ? 'Xem' : 'Mở') + '</button></div>').join('');
+}
+function checkPermsFirstRun() {
+  if (!IS_APP || !NA.permStatus) return;
+  const st = permState(); if (!st) return;
+  const missing = permRows(st).filter(r => r[1] === false);
+  let shown = 0; try { shown = +localStorage.getItem('pm1') || 0; } catch (e) { }
+  if (!missing.length || shown >= 2) return;
+  try { localStorage.setItem('pm1', String(shown + 1)); } catch (e) { }
+  ask('Cần bật quyền nhận cuộc gọi', 'Để cuộc gọi đến hiện màn hình nghe khi khóa máy hoặc app chạy ngầm, hãy bật ' + missing.length + ' quyền còn thiếu' + (/vivo|iqoo|xiaomi|redmi|poco|oppo|realme/.test(st.brand) ? ' và quyền riêng của máy' : '') + '.', [['Để sau', ''], ['Bật ngay', 'g', openSettings]]);
+}
 function openSettings() {
   ['keep', 'panic', 'onlyKnown', 'hideIp'].forEach(k => $('tg_' + k).classList.toggle('on', !!S.set[k]));
   $('selTtl').value = String(S.set.ttl);
   $('turnApi').value = S.set.turnApi || ''; $('turnUrl').value = S.set.turnUrl; $('turnUser').value = S.set.turnUser; $('turnPass').value = S.set.turnPass;
   $('hideNote').textContent = S.set.hideIp ? (S.hasTurn ? 'Đang ẩn IP: người kia và nhà mạng của họ không thấy IP của bạn.' : 'Chưa có máy chủ chuyển tiếp nên chưa ẩn được IP.') : 'Đang tắt: kết nối thẳng 2 máy (nhanh hơn nhưng lộ IP với người kia).';
+  renderPerms();
   show('settings');
 }
 function closeSettings() { show(S.cur ? 'chat' : 'home'); if (S.cur) renderMsgs(); }
@@ -422,6 +452,7 @@ window.handleBack = function () {
   return false;
 };
 window.onAppForeground = function () {
+  if ($('settings').classList.contains('on')) renderPerms();
   if (S.cur) { S.cur.unread = 0; renderMsgs(); } render();
   if (S.peer && S.peer.destroyed) startPeer();
   else if (S.peer && S.peer.disconnected) { try { S.peer.reconnect(); } catch (e) { startPeer(); } }

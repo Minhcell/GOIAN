@@ -9,6 +9,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.KeyguardManager;
 import android.app.Person;
+import android.content.ComponentName;
+import org.json.JSONObject;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.content.ClipData;
@@ -529,6 +531,92 @@ public class MainActivity extends Activity {
             Notification n = nb.build();
             n.flags |= Notification.FLAG_INSISTENT; // chuông lặp tới khi nghe / từ chối / hết giờ
             try { ((NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).notify(101, n); } catch (Exception ignored) { }
+            // Đánh thức màn hình
+            try {
+                PowerManager pm = (PowerManager) app.getSystemService(POWER_SERVICE);
+                @SuppressWarnings("deprecation")
+                PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "a:ring");
+                wl.acquire(15000);
+            } catch (Exception ignored) { }
+            // Tự bật giao diện cuộc gọi (Vivo/Xiaomi/Oppo hay chặn thông báo nổi & toàn màn hình).
+            // Android 10+ chỉ cho phép khi app có quyền "Hiển thị trên ứng dụng khác".
+            ui.postDelayed(() -> {
+                try {
+                    if (!(sFg && sAct != null)) app.startActivity(open);
+                } catch (Exception ignored) { }
+            }, 300);
+        }
+
+        /** Trạng thái các quyền cần cho cuộc gọi đến */
+        @JavascriptInterface public String permStatus() {
+            JSONObject o = new JSONObject();
+            try {
+                NotificationManager nm = (NotificationManager) app.getSystemService(NOTIFICATION_SERVICE);
+                o.put("overlay", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(app));
+                o.put("notif", Build.VERSION.SDK_INT < 24 || nm.areNotificationsEnabled());
+                o.put("fullscreen", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
+                PowerManager pm = (PowerManager) app.getSystemService(POWER_SERVICE);
+                o.put("battery", Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(app.getPackageName()));
+                boolean ring = true;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    NotificationChannel ch = nm.getNotificationChannel(CH_RING);
+                    ring = ch != null && ch.getImportance() >= NotificationManager.IMPORTANCE_HIGH;
+                }
+                o.put("ring", ring);
+                o.put("brand", (Build.MANUFACTURER + "").toLowerCase());
+            } catch (Exception ignored) { }
+            return o.toString();
+        }
+
+        /** Mở đúng trang cài đặt cho từng quyền (kèm trang riêng của Vivo, Xiaomi, Oppo/Realme, Huawei, Samsung) */
+        @JavascriptInterface public void openPerm(String kind) {
+            ui.post(() -> {
+                Context c = sAct != null ? sAct : app;
+                String pkg = app.getPackageName();
+                List<Intent> tries = new ArrayList<>();
+                switch (kind) {
+                    case "overlay":
+                        tries.add(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + pkg)));
+                        break;
+                    case "fullscreen":
+                        if (Build.VERSION.SDK_INT >= 34) tries.add(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + pkg)));
+                        break;
+                    case "battery":
+                        tries.add(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + pkg)));
+                        tries.add(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        break;
+                    case "ring":
+                        if (Build.VERSION.SDK_INT >= 26) tries.add(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, CH_RING));
+                        // fallthrough sang trang thông báo của app
+                    case "notif":
+                        if (Build.VERSION.SDK_INT >= 26) tries.add(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg));
+                        break;
+                    case "vendor":
+                        // Vivo: quyền riêng (hiện trên màn hình khóa, bật cửa sổ khi chạy nền, tự khởi chạy)
+                        tries.add(new Intent().setComponent(new ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.SoftPermissionDetailActivity")).putExtra("packagename", pkg));
+                        tries.add(new Intent().setComponent(new ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")));
+                        tries.add(new Intent().setComponent(new ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.SoftwareManagerActivity")));
+                        // Xiaomi / Redmi / POCO
+                        tries.add(new Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", pkg));
+                        tries.add(new Intent().setComponent(new ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")));
+                        // Oppo / Realme / OnePlus
+                        tries.add(new Intent().setComponent(new ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.PermissionManagerActivity")));
+                        tries.add(new Intent().setComponent(new ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity")));
+                        tries.add(new Intent().setComponent(new ComponentName("com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity")));
+                        // Huawei / Honor
+                        tries.add(new Intent().setComponent(new ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")));
+                        break;
+                }
+                tries.add(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
+                for (Intent i : tries) {
+                    try {
+                        if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        c.startActivity(i);
+                        return;
+                    } catch (Exception ignored) { }
+                }
+            });
         }
 
         /** Hết cuộc gọi: nếu máy đang khóa thì trả về màn hình khóa */

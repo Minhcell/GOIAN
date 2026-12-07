@@ -248,6 +248,7 @@ async function switchCam() {
     await loadOrCreateIdentity(false);
     showMyNum(); loadSaved(); loadGroups(); render();
     await startPeer();
+    setTimeout(checkPermsFirstRun, 2500);
   } catch (e) {
     setMyStatus('off', 'Lỗi khởi động: ' + e.message);
   }
