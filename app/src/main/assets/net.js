@@ -327,6 +327,7 @@ async function onData(c, link, d) {
     if (!d || typeof d !== 'object') return;
   } else if (link.relay) return;
   c.last = Date.now();
+  if (typeof d.t === 'string' && d.t[0] === 'g' && onGroupData(c, d)) return;
   switch (d.t) {
     case 'msg': {
       if (typeof d.text !== 'string') return;

@@ -59,6 +59,7 @@ function clearTab(kind) {
   if (kind === 'msg') {
     Array.from(S.contacts.values()).filter(c => c.ch || c.msgs.length).forEach(c => { clearChat(c, true); c.ch = false; });
     storeSaved();
+    S.groups.forEach(g => { gClear(g); if (canDelete(g)) gSendAll(g, { t: 'gclear', gid: g.gid }, true); });
   } else {
     const nums = new Set(S.calls.filter(x => x.kind === kind).map(x => x.num));
     nums.forEach(n => clearLogWith(contactByNum(n), kind, true));
@@ -104,6 +105,7 @@ function notifyMsg(c) {
   NA.notify('Gọi Mã Hóa', 'Bạn có tin nhắn mới', false);
 }
 async function sendText() {
+  if (S.curG) return gSendText();
   const t = $('txt'); const text = t.value.trim();
   const c = S.cur; if (!text || !c) return;
   t.value = ''; autoGrow();
@@ -115,6 +117,7 @@ async function sendText() {
 function pickFile() { S.picking = true; $('fileIn').value = ''; $('fileIn').click(); setTimeout(() => S.picking = false, 60000); }
 $('fileIn').addEventListener('change', async e => {
   S.picking = false;
+  if (S.curG) { await gSendFiles(Array.from(e.target.files || [])); e.target.value = ''; return; }
   const c = S.cur; if (!c) return;
   for (const f of Array.from(e.target.files || [])) {
     if (f.size > MAX_FILE) { toast(f.name + ' quá lớn (tối đa 50 MB)'); continue; }
@@ -129,7 +132,7 @@ $('fileIn').addEventListener('change', async e => {
   e.target.value = '';
 });
 function saveFileOut(id) {
-  const c = S.cur; const m = c && c.msgs.find(x => x.id === id);
+  const c = S.cur || S.curG; const m = c && c.msgs.find(x => x.id === id);
   if (!m || !m.file || !m.file.blob) return;
   ask('Lưu file ra máy?', 'File sẽ nằm trong Download/GoiAn và KHÔNG tự xóa khi thoát app.', [
     ['Hủy', ''], ['Lưu', 'g', async () => { toast(NA.saveFile(m.file.name, m.file.mime, b64(await m.file.blob.arrayBuffer())), 4000); }]
@@ -148,7 +151,7 @@ function ago(t) {
 function render() {
   const list = $('list');
   S.tab = S.tab || 'msg';
-  const unread = Array.from(S.contacts.values()).reduce((n, c) => n + (c.unread || 0), 0);
+  const unread = Array.from(S.contacts.values()).reduce((n, c) => n + (c.unread || 0), 0) + Array.from(S.groups.values()).reduce((n, g) => n + (g.unread || 0), 0);
   [['msg', unread], ['voice', S.missed.voice || 0], ['video', S.missed.video || 0]].forEach(([t, n]) => {
     const el = $('tab_' + t); if (!el) return;
     el.classList.toggle('on', S.tab === t);
@@ -157,7 +160,7 @@ function render() {
   let html = '';
   if (S.tab === 'msg') {
     const arr = Array.from(S.contacts.values()).filter(c => c.num && (c.ch || c.msgs.length)).sort((a, b) => b.last - a.last);
-    html = arr.map(c => {
+    html = gListHtml() + arr.map(c => {
       const last = c.msgs.filter(m => m.from !== 'sys').slice(-1)[0];
       const prev = last ? (last.from === 'me' ? 'Bạn: ' : '') + (last.file ? '📎 ' + last.file.name : last.text) : '';
       return '<div class="item" onclick="openChat(\'' + c.num + '\')" oncontextmenu="contactMenu(\'' + c.num + '\');return false">' +
@@ -179,7 +182,7 @@ function render() {
     }).join('');
   }
   list.innerHTML = html;
-  if (S.cur) renderChatHead();
+  if (S.cur || S.curG) renderChatHead();
 }
 function redial(id) {
   const e = (S.calls || []).find(x => x.id === id); if (!e) return;
@@ -201,6 +204,7 @@ function linkLabel(c) {
   return '🔒 Mã hóa · qua tổng đài';
 }
 function renderChatHead() {
+  if (S.curG) return gRenderHead();
   const c = S.cur;
   $('cname').textContent = nameOf(c);
   const r = ready(c);
@@ -209,10 +213,12 @@ function renderChatHead() {
 }
 function ttlText(s) { return s >= 3600 ? s / 3600 + ' giờ' : s >= 60 ? s / 60 + ' phút' : s + ' giây'; }
 function renderMsgs() {
-  const c = S.cur; if (!c) return;
+  const g = S.curG, c = S.cur;
+  if (!g && !c) return;
+  const msgs = g ? g.msgs : c.msgs;
   const box = $('msgs');
-  if (!c.msgs.length) box.innerHTML = S.set.ttl ? '<div class="m sys">⏱ ' + ttlText(S.set.ttl) + '</div>' : '';
-  else box.innerHTML = c.msgs.map(m => {
+  if (!msgs.length) box.innerHTML = S.set.ttl ? '<div class="m sys">⏱ ' + ttlText(S.set.ttl) + '</div>' : '';
+  else box.innerHTML = msgs.map(m => {
     if (m.from === 'sys') return '<div class="m sys">' + esc(m.text) + '</div>';
     let inner;
     if (m.file) {
@@ -223,18 +229,19 @@ function renderMsgs() {
       else inner = '<div class="fl">📄 <div style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis">' + esc(f.name) + '</div><small>' + fmtSize(f.size) + '</small></div></div>';
       if (m.from === 'them') inner += '<div class="fl" style="margin-top:6px"><button onclick="saveFileOut(\'' + m.id + '\')">💾 Lưu ra máy</button></div>';
     } else inner = esc(m.text);
-    const st = m.from === 'me' ? (m.fail ? ' ❗' : (m.ok ? ' ✓✓' : ' ✓')) : '';
-    return '<div class="m ' + m.from + '" oncontextmenu="msgMenu(\'' + m.id + '\');return false">' + inner + '<div class="meta">' + (m.ttl ? '⏱ ' : '') + hhmm(m.ts) + st + '</div></div>';
+    const who = g && m.from === 'them' ? '<div class="who">' + esc(gName(m.who)) + '</div>' : '';
+    const st = !g && m.from === 'me' ? (m.fail ? ' ❗' : (m.ok ? ' ✓✓' : ' ✓')) : '';
+    return '<div class="m ' + m.from + '" oncontextmenu="' + (g ? 'gMsgMenu' : 'msgMenu') + '(\'' + m.id + '\');return false">' + who + inner + '<div class="meta">' + (m.ttl ? '⏱ ' : '') + hhmm(m.ts) + st + '</div></div>';
   }).join('');
   box.scrollTop = box.scrollHeight;
 }
-
 function openChat(num) {
+  S.curG = null;
   const c = contactByNum(num); c.unread = 0;
   S.cur = c; show('chat'); renderChatHead(); renderMsgs(); render();
   if (!ready(c)) ensureConn(c);
 }
-function goHome() { S.cur = null; show('home'); render(); }
+function goHome() { S.cur = null; S.curG = null; show('home'); render(); }
 function dialAction(kind) {
   if (!IS_APP && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (e) { } }
   const num = cleanNum($('dialIn').value);
@@ -280,6 +287,7 @@ function contactMenu(num) {
   ]);
 }
 function chatMenu() {
+  if (S.curG) return gChatMenu();
   const c = S.cur; if (!c) return;
   ask('Tùy chọn', '', [
     ['✏️ Đặt tên', '', () => renameContact(c)],
@@ -290,6 +298,7 @@ function chatMenu() {
   ]);
 }
 function showPeerInfo() {
+  if (S.curG) return gMembersDialog();
   const c = S.cur; if (!c) return;
   ask('Mã an toàn', ready(c)
     ? 'Số: ' + fmtNum(c.num) + '\n\nMã an toàn:\n' + c.safety + '\n\nGọi cho người kia và so mã này. Hai máy cùng một mã = không ai nghe lén ở giữa.'
@@ -355,6 +364,8 @@ function clearSaved() {
 }
 function wipeAll() {
   if (S.call) endCall('', true);
+  if (S.gcall) gEnd(true);
+  S.groups.forEach(g => g.msgs.forEach(wipeMsg));
   S.byRoute.forEach(c => { c.msgs.forEach(wipeMsg); c.msgs = []; c.queue = []; });
   closeAllConns();
   try { S.peer && S.peer.destroy(); } catch (e) { }
@@ -369,7 +380,7 @@ function confirmExit() {
 window.handleBack = function () {
   if ($('viewer').classList.contains('on')) { $('viewer').classList.remove('on'); return true; }
   if ($('modal').classList.contains('on')) { $('modal').classList.remove('on'); return true; }
-  if (S.call) return true;
+  if (S.call || S.gcall) return true;
   if ($('settings').classList.contains('on')) { closeSettings(); return true; }
   if (S.cur) { goHome(); return true; }
   return false;

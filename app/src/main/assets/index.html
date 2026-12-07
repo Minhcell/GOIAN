@@ -102,6 +102,22 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .tab i{font-style:normal;background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 5px;margin-left:3px}
 .tab i:empty{display:none}
 .cd{font-weight:700}.cd.out{color:var(--ac)}.cd.in{color:var(--blue)}.cd.miss{color:var(--red)}
+.glist{max-height:45vh;overflow-y:auto}
+.gchk{display:flex;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line)}
+.gchk input{width:20px;height:20px}
+.gmem{display:flex;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line)}
+.gmem small{display:block;color:var(--mut);font-size:12px}
+.grole{font-size:11px;padding:2px 8px;border-radius:9px;background:var(--card2);color:var(--mut)}
+.grole.lead{background:#a16207;color:#fff}.grole.dep{background:var(--blue);color:#fff}
+.m .who{font-size:11.5px;color:#93c5fd;font-weight:600;margin-bottom:2px}
+#gcall{position:fixed;inset:0;background:#05080f;z-index:60;display:none;flex-direction:column}
+#gcall.on{display:flex}
+.ghead{padding:16px;text-align:center}.ghead b{display:block;font-size:20px}.ghead small{color:#cbd5e1}
+.ggrid{flex:1;display:grid;gap:6px;padding:6px;padding-bottom:110px;grid-template-columns:1fr;grid-auto-rows:1fr;align-content:stretch;min-height:0}
+.ggrid.n2{grid-template-columns:1fr}.ggrid.n3,.ggrid.n4{grid-template-columns:1fr 1fr}
+.gtile{position:relative;background:#111827;border-radius:12px;min-height:120px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.gtile video{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.gtile span{position:relative;z-index:2;background:#0009;padding:4px 10px;border-radius:10px;font-size:13px}
 </style>
 </head>
 <body>
@@ -110,6 +126,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
 <div class="screen on" id="home">
   <div class="top">
     <h1>🔒 Gọi Mã Hóa <span class="dot wait" id="mydot"></span></h1>
+    <button class="ib" onclick="createGroupDialog()" title="Tạo nhóm">👥</button>
     <button class="ib" onclick="openSettings()" title="Cài đặt">⚙️</button>
     <button class="ib" onclick="confirmExit()" title="Thoát & xóa">⏻</button>
   </div>
@@ -206,7 +223,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Mã Hóa v3.1</div>
+    <div class="copy">Gọi Mã Hóa v3.2</div>
   </div>
 </div>
 
@@ -222,6 +239,12 @@ input:focus,textarea:focus{border-color:var(--ac)}
   <div class="cbtns" id="cbtns"></div>
 </div>
 
+<div id="gcall">
+  <div class="ghead"><b id="gname"></b><small id="gstat"></small></div>
+  <div id="ggrid" class="ggrid"></div>
+  <div class="cbtns" id="gbtns"></div>
+</div>
+
 <div id="modal"><div class="mbox"><h3 id="mt"></h3><p id="mp"></p><div id="mx"></div><div class="row" id="mb"></div></div></div>
 <div id="viewer" onclick="this.classList.remove('on');this.innerHTML=''"></div>
 <div id="toast"></div>
@@ -231,6 +254,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
 <script src="core.js"></script>
 <script src="net.js"></script>
 <script src="ui.js"></script>
+<script src="group.js"></script>
 <script src="calls.js"></script>
 </body>
 </html>

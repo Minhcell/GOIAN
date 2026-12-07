@@ -28,6 +28,8 @@ async function getMedia(video, facing = 'user') {
 }
 
 async function startCall(video) {
+  if (S.curG) return gStartCall(video);
+  if (S.gcall) { toast('Đang có cuộc gọi nhóm'); return; }
   const c = S.cur; if (!c) return;
   if (S.call) { toast('Đang có cuộc gọi khác'); return; }
   saveContact(c); c.last = Date.now();
@@ -108,6 +110,7 @@ function wireMedia(mc) {
 }
 
 async function onIncomingCall(mc) {
+  if (mc.metadata && mc.metadata.gcid) { onGroupMedia(mc); return; }
   const route = String(mc.peer || '');
   if (!/^g[0-9a-f]{40}$/.test(route)) { mc.close(); return; }
   const exist = S.byRoute.get(route);
@@ -234,7 +237,7 @@ async function switchCam() {
   }
   try {
     await loadOrCreateIdentity(false);
-    showMyNum(); loadSaved(); render();
+    showMyNum(); loadSaved(); loadGroups(); render();
     await startPeer();
   } catch (e) {
     setMyStatus('off', 'Lỗi khởi động: ' + e.message);
