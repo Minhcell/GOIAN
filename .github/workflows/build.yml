@@ -78,6 +78,23 @@ jobs:
         run: |
           echo "::add-mask::$T"
           python3 -c "import os;p='app/src/main/assets/core.js';s=open(p).read().replace('__TRN__',os.environ['T'].strip());open(p,'w').write(s)"
+      - name: Làm rối mã JavaScript
+        run: |
+          cd app/src/main/assets
+          npm init -y >/dev/null 2>&1
+          npm i javascript-obfuscator@4 >/dev/null 2>&1
+          for f in core.js net.js ui.js group.js calls.js; do
+            npx javascript-obfuscator "$f" --output "$f" \
+              --compact true --control-flow-flattening true --control-flow-flattening-threshold 0.75 \
+              --dead-code-injection true --dead-code-injection-threshold 0.3 \
+              --string-array true --string-array-encoding base64 --string-array-threshold 0.8 \
+              --split-strings true --split-strings-chunk-length 8 \
+              --identifier-names-generator hexadecimal --rename-globals false \
+              --self-defending true --disable-console-output false
+          done
+          rm -f package.json package-lock.json
+          rm -rf node_modules
+          echo "Đã làm rối JS"
       - name: Build APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -92,8 +109,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.7.${{ github.run_number }}
-          name: Gọi Ẩn v4.7.${{ github.run_number }}
+          tag_name: v4.8.${{ github.run_number }}
+          name: Gọi Ẩn v4.8.${{ github.run_number }}
           make_latest: true
           files: GoiAn.apk
           body: |
