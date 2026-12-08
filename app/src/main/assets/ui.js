@@ -436,30 +436,50 @@ function turnLabel(u) { try { const x = new URL(u); return x.hostname; } catch (
 function renderTurnList() {
   const arr = S.set.turnApis || [];
   const st = S.turnState || {};
-  const items = [];
-  if (TURN_API) items.push('<div class="prow"><span>' + (st[TURN_API] === 'ok' ? '✅' : st[TURN_API] === 'err' ? '⚠️' : '⏳') + '</span><div><b>Mặc định</b><small>Có sẵn trong app</small></div></div>');
-  arr.forEach((u, i) => items.push('<div class="prow"><span>' + (st[u] === 'ok' ? '✅' : st[u] === 'err' ? '⚠️' : '⏳') + '</span><div><b>API ' + (i + 1) + '</b><small>' + esc(turnLabel(u)) + (st[u] === 'err' ? ' · không lấy được' : '') + '</small></div><button class="btn r" onclick="removeTurn(' + i + ')">Xóa</button></div>'));
-  $('turnList').innerHTML = items.join('') || '<small style="color:var(--mut)">Chưa có</small>';
+  const icon = u => st[u] === 'ok' ? '✅' : st[u] === 'err' ? '⚠️' : st[u] === 'empty' ? '⚠️' : '⏺';
+  const onCount = arr.filter(x => x.on).length + (TURN_API && !S.set.defOff ? 1 : 0);
+  let h = '<details class="tlist"' + (S.turnOpen ? ' open' : '') + ' ontoggle="S.turnOpen=this.open"><summary>Danh sách API TURN (' + (arr.length + (TURN_API ? 1 : 0)) + ') · đang bật ' + onCount + '</summary>';
+  if (TURN_API) h += '<div class="prow"><span>' + (S.set.defOff ? '⏸' : icon(TURN_API)) + '</span><div><b>API trong app</b><small>Mặc định' + (S.set.defOff ? ' · đang tắt' : ' · đang dùng') + '</small></div><button class="tg' + (S.set.defOff ? '' : ' on') + '" onclick="toggleTurn(-1)"></button></div>';
+  arr.forEach((x, i) => {
+    h += '<div class="prow"><span>' + (x.on ? icon(x.u) : '⏸') + '</span><div><b>API ' + (i + 1) + '</b><small>' + esc(turnLabel(x.u)) + (x.on ? (st[x.u] === 'err' ? ' · không lấy được' : ' · đang dùng') : ' · đang tắt') + '</small></div>' +
+      '<button class="tg' + (x.on ? ' on' : '') + '" onclick="toggleTurn(' + i + ')"></button>' +
+      '<button class="ib sm" onclick="removeTurn(' + i + ')" title="Xóa">🗑</button></div>';
+  });
+  if (!arr.length && !TURN_API) h += '<small style="color:var(--mut)">Chưa có</small>';
+  h += '</details>';
+  if (!onCount) h += '<div class="note" style="text-align:left;color:#f59e0b">⚠️ Đang tắt hết TURN: không ẩn được IP, Wi-Fi ↔ 4G có thể không nối được.</div>';
+  $('turnList').innerHTML = h;
+}
+async function toggleTurn(i) {
+  if (S.call || S.gcall) { toast('Đang trong cuộc gọi, hãy đổi sau'); return; }
+  if (i < 0) S.set.defOff = !S.set.defOff;
+  else { const x = S.set.turnApis[i]; if (!x) return; x.on = !x.on; }
+  storeSettings(); S.turnOpen = true; renderTurnList();
+  closeAllConns(); await startPeer(); renderTurnList();
 }
 function addTurnDialog() {
   ask('Thêm API TURN', 'Dán link lấy TURN (dạng https://…/api/v1/turn/credentials?apiKey=…)', [['Hủy', ''], ['Thêm', 'g', async () => {
     const u = ($('askIn').value || '').trim();
     if (!/^https:\/\/[^\s]+$/.test(u)) { toast('Link không hợp lệ'); return; }
     S.set.turnApis = S.set.turnApis || [];
-    if (S.set.turnApis.includes(u)) { toast('Link này đã có'); return; }
+    if (S.set.turnApis.some(x => x.u === u) || u === TURN_API) { toast('Link này đã có'); return; }
     toast('Đang kiểm tra link…');
     try {
       const l = await fetchTurnList(u);
       if (!l.length) throw new Error('empty');
     } catch (e) { toast('Link không trả về máy chủ TURN nào'); return; }
-    S.set.turnApis.push(u); storeSettings();
-    toast('Đã thêm, đang kết nối lại…'); closeAllConns(); await startPeer(); renderTurnList();
+    S.set.turnApis.push({ u, on: false }); storeSettings();
+    S.turnState = S.turnState || {}; S.turnState[u] = 'ok';
+    S.turnOpen = true; renderTurnList();
+    toast('Link hợp lệ ✅ — bật công tắc để sử dụng', 3500);
   }]], '');
 }
 function removeTurn(i) {
-  const u = (S.set.turnApis || [])[i]; if (!u) return;
-  ask('Xóa API ' + (i + 1) + '?', turnLabel(u), [['Hủy', ''], ['Xóa', 'r', async () => {
-    S.set.turnApis.splice(i, 1); storeSettings(); closeAllConns(); await startPeer(); renderTurnList();
+  const x = (S.set.turnApis || [])[i]; if (!x) return;
+  ask('Xóa API ' + (i + 1) + '?', turnLabel(x.u), [['Hủy', ''], ['Xóa', 'r', async () => {
+    const wasOn = x.on;
+    S.set.turnApis.splice(i, 1); storeSettings(); S.turnOpen = true; renderTurnList();
+    if (wasOn) { closeAllConns(); await startPeer(); renderTurnList(); }
   }]]);
 }
 

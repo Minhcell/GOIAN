@@ -46,8 +46,8 @@ async function iceServers() {
   const list = [];
   const turns = [];
   if (S.set.turnUrl && S.set.turnUser) turns.push({ urls: S.set.turnUrl.split(/[\s,]+/).filter(Boolean), username: S.set.turnUser, credential: S.set.turnPass });
-  const mine = (S.set.turnApis || []).filter(Boolean);
-  const urls = mine.concat([TURN_API, SERVER ? serverBase() + '/turn' : '']).filter(Boolean);
+  const mine = (S.set.turnApis || []).filter(x => x.on).map(x => x.u);
+  const urls = mine.concat([S.set.defOff ? '' : TURN_API, SERVER ? serverBase() + '/turn' : '']).filter(Boolean);
   S.turnState = {};
   await Promise.all(urls.map(async u => {
     try { const l = await fetchTurnList(u); l.forEach(x => turns.push(x)); S.turnState[u] = l.length ? 'ok' : 'empty'; }

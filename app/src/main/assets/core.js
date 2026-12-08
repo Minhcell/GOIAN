@@ -133,8 +133,10 @@ function routeOf(num) { let r = routeCache.get(num); if (!r) { r = 'g' + sha256h
 function loadSettings() {
   const d = { keep: false, ttl: 0, panic: false, onlyKnown: false, hideIp: true, turnUrl: '', turnUser: '', turnPass: '', turnApi: '', turnApis: [] };
   let o; try { o = Object.assign(d, JSON.parse(localStorage.getItem('s1') || '{}')); } catch (e) { o = d; }
-  if (o.turnApi && !o.turnApis.includes(o.turnApi)) o.turnApis.push(o.turnApi);
+  o.turnApis = (o.turnApis || []).map(x => typeof x === 'string' ? { u: x, on: true } : x).filter(x => x && x.u);
+  if (o.turnApi && !o.turnApis.some(x => x.u === o.turnApi)) o.turnApis.push({ u: o.turnApi, on: true });
   o.turnApi = '';
+  if (o.defOff === undefined) o.defOff = false;
   return o;
 }
 const S = {
