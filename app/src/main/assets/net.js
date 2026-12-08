@@ -37,9 +37,23 @@ function extraCandidates(evt) {
 
 /* ---------------- máy chủ chuyển tiếp TURN ---------------- */
 async function fetchTurnList(url) {
-  const r = await Promise.race([fetch(url, { cache: 'no-store' }), sleep(7000).then(() => { throw new Error('timeout'); })]);
-  const arr = await r.json();
-  return (Array.isArray(arr) ? arr : [arr]).filter(x => x && x.urls);
+  let r;
+  try { r = await Promise.race([fetch(url, { cache: 'no-store' }), sleep(8000).then(() => { throw new Error('quá thời gian chờ (mạng chậm hoặc bị chặn)'); })]); }
+  catch (e) { throw new Error(/thời gian/.test(e.message) ? e.message : 'không kết nối được tới máy chủ TURN'); }
+  const text = await r.text();
+  let j = null; try { j = JSON.parse(text); } catch (e) { }
+  const msg = j && !Array.isArray(j) && (j.message || j.error || j.msg);
+  if (!r.ok) throw new Error('máy chủ báo lỗi ' + r.status + (msg ? ': ' + String(msg).slice(0, 120) : ''));
+  if (!j) throw new Error('máy chủ không trả về dữ liệu TURN');
+  const arr = Array.isArray(j) ? j : (Array.isArray(j.iceServers) ? j.iceServers : [j]);
+  const list = arr.filter(x => x && x.urls);
+  if (!list.length) throw new Error(msg ? 'máy chủ báo: ' + String(msg).slice(0, 120) : 'không có máy chủ TURN trong kết quả');
+  return list;
+}
+/* sửa link dán vào: bỏ dấu cách/xuống dòng, chữ thường phần https */
+function cleanLink(u) {
+  u = String(u || '').replace(/[\s\u200b]+/g, '').replace(/^["'<]+|[>"']+$/g, '');
+  return u.replace(/^h+t+p+s+:\/*/i, 'https://');
 }
 function serverBase() { return SERVER ? (SERVER.secure ? 'https://' : 'http://') + SERVER.host + (SERVER.port && SERVER.port !== 443 ? ':' + SERVER.port : '') : ''; }
 async function iceServers() {

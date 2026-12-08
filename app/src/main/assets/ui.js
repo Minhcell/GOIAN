@@ -459,20 +459,24 @@ async function toggleTurn(i) {
 }
 function addTurnDialog() {
   ask('Thêm API TURN', 'Dán link lấy TURN (dạng https://…/api/v1/turn/credentials?apiKey=…)', [['Hủy', ''], ['Thêm', 'g', async () => {
-    const u = ($('askIn').value || '').trim();
-    if (!/^https:\/\/[^\s]+$/.test(u)) { toast('Link không hợp lệ'); return; }
+    const u = cleanLink($('askIn').value);
+    if (!/^https:\/\/[^\/\s]+\.[^\/\s]+\/\S*$/.test(u)) { toast('Link không hợp lệ (phải bắt đầu bằng https://)', 4000); return; }
     S.set.turnApis = S.set.turnApis || [];
     if (S.set.turnApis.some(x => x.u === u) || u === TURN_API) { toast('Link này đã có'); return; }
-    toast('Đang kiểm tra link…');
-    try {
-      const l = await fetchTurnList(u);
-      if (!l.length) throw new Error('empty');
-    } catch (e) { toast('Link không trả về máy chủ TURN nào'); return; }
+    toast('Đang kiểm tra link…', 9000);
+    try { await fetchTurnList(u); }
+    catch (e) {
+      ask('Link chưa dùng được', 'Lỗi: ' + e.message + '\n\nKiểm tra lại:\n• Đã bấm Create Credential trên Metered chưa\n• Key là API Key của credential (Get credential → Show API Key), không phải Secret Key\n• Tên app đúng (phần trước .metered.live)', [['Đóng', '']]);
+      return;
+    }
     S.set.turnApis.push({ u, on: false }); storeSettings();
     S.turnState = S.turnState || {}; S.turnState[u] = 'ok';
     S.turnOpen = true; renderTurnList();
     toast('Link hợp lệ ✅ — bật công tắc để sử dụng', 3500);
   }]], '');
+  const inp = $('askIn');
+  ['autocapitalize', 'autocorrect', 'autocomplete'].forEach(a => inp.setAttribute(a, 'off'));
+  inp.setAttribute('spellcheck', 'false'); inp.setAttribute('inputmode', 'url'); inp.placeholder = 'https://…';
 }
 function removeTurn(i) {
   const x = (S.set.turnApis || [])[i]; if (!x) return;
