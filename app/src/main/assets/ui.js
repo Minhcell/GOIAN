@@ -412,7 +412,7 @@ function openSettings() {
   $('selTtl').value = String(S.set.ttl);
   renderTurnList(); $('turnUrl').value = S.set.turnUrl; $('turnUser').value = S.set.turnUser; $('turnPass').value = S.set.turnPass;
   $('hideNote').textContent = S.set.hideIp ? (S.hasTurn ? 'Đang ẩn IP: người kia và nhà mạng của họ không thấy IP của bạn.' : 'Chưa có máy chủ chuyển tiếp nên chưa ẩn được IP.') : 'Đang tắt: kết nối thẳng 2 máy (nhanh hơn nhưng lộ IP với người kia).';
-  renderPerms();
+  renderPerms(); renderRing();
   show('settings');
 }
 function closeSettings() { show(S.cur ? 'chat' : 'home'); if (S.cur) renderMsgs(); }
@@ -485,6 +485,61 @@ function removeTurn(i) {
     S.set.turnApis.splice(i, 1); storeSettings(); S.turnOpen = true; renderTurnList();
     if (wasOn) { closeAllConns(); await startPeer(); renderTurnList(); }
   }]]);
+}
+
+/* ---------- nhạc chuông ---------- */
+const BUILTIN_RINGS = [['sys', 'Mặc định của máy'], ['t:codien', 'Cổ điển'], ['t:nhenhang', 'Nhẹ nhàng'], ['t:dientu', 'Điện tử'], ['t:giaidieu', 'Giai điệu']];
+function ringName(id) {
+  const b = BUILTIN_RINGS.find(x => x[0] === id); if (b) return b[1];
+  const c = (S.set.rings || []).find(x => x.id === id); return c ? c.name : 'Mặc định của máy';
+}
+function renderRing() { const el = $('ringName'); if (el) el.textContent = ringName(S.set.ring); if (NA.setRing) NA.setRing(S.set.ring || 'sys'); }
+function previewRing(id) {
+  if (IS_APP && NA.previewRing) { NA.previewRing(id); return; }
+  stopRing(); try { ringAudio = new Audio(ringSrc(id)); ringAudio.play().catch(() => { }); setTimeout(stopRing, 8000); } catch (e) { }
+}
+function ringDialog() {
+  const all = BUILTIN_RINGS.map(x => ({ id: x[0], name: x[1], mine: false })).concat((S.set.rings || []).map(x => ({ id: x.id, name: x.name, mine: true })));
+  $('mt').textContent = '🔔 Nhạc chuông';
+  $('mp').textContent = 'Chuông reo khi có cuộc gọi đến. Thêm bài nhạc trong máy (có lời hoặc không lời).'; $('mp').style.display = 'block';
+  $('mx').innerHTML = '<div class="glist">' + all.map(r =>
+    '<label class="gchk"><input type="radio" name="rsel" value="' + esc(r.id) + '"' + (r.id === (S.set.ring || 'sys') ? ' checked' : '') + '> <span style="flex:1">' + esc(r.name) + (r.mine ? ' <small style="color:var(--mut)">(đã thêm)</small>' : '') + '</span>' +
+    '<button class="ib sm" type="button" onclick="event.preventDefault();previewRing(\'' + esc(r.id) + '\')">▶</button>' +
+    (r.mine ? '<button class="ib sm" type="button" onclick="event.preventDefault();removeRing(\'' + esc(r.id) + '\')">🗑</button>' : '') + '</label>').join('') + '</div>' +
+    (IS_APP ? '<button class="btn" style="width:100%;margin-top:10px" onclick="pickRing()">➕ Thêm nhạc chuông từ máy</button>' : '');
+  const mb = $('mb'); mb.innerHTML = ''; mb.style.flexWrap = 'nowrap';
+  const bc = document.createElement('button'); bc.className = 'btn'; bc.textContent = 'Đóng'; bc.onclick = () => { stopRing(); $('modal').classList.remove('on'); };
+  const bo = document.createElement('button'); bo.className = 'btn g'; bo.textContent = 'Chọn'; bo.onclick = () => {
+    const v = (document.querySelector('input[name=rsel]:checked') || {}).value || 'sys';
+    S.set.ring = v; storeSettings(); renderRing(); stopRing(); $('modal').classList.remove('on'); toast('Đã chọn nhạc chuông: ' + ringName(v));
+  };
+  mb.appendChild(bc); mb.appendChild(bo);
+  $('modal').classList.add('on');
+}
+function pickRing() {
+  let inp = $('ringIn');
+  if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'audio/*'; inp.id = 'ringIn'; inp.style.display = 'none'; document.body.appendChild(inp); }
+  S.picking = true; inp.value = '';
+  inp.onchange = async () => {
+    S.picking = false;
+    const f = inp.files && inp.files[0]; if (!f) return;
+    if (f.size > 20 * 1024 * 1024) { toast('File quá lớn (tối đa 20 MB)'); return; }
+    toast('Đang thêm nhạc chuông…');
+    const id = NA.addRingtone(f.name, b64(await f.arrayBuffer()));
+    if (!id) { toast('Không thêm được file này'); return; }
+    S.set.rings = S.set.rings || [];
+    S.set.rings.push({ id: 'f:' + id, name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) });
+    S.set.ring = 'f:' + id; storeSettings(); renderRing();
+    toast('Đã thêm và chọn: ' + ringName(S.set.ring)); ringDialog();
+  };
+  inp.click();
+  setTimeout(() => S.picking = false, 60000);
+}
+function removeRing(id) {
+  S.set.rings = (S.set.rings || []).filter(x => x.id !== id);
+  if (NA.delRingtone && id.startsWith('f:')) NA.delRingtone(id.slice(2));
+  if (S.set.ring === id) S.set.ring = 'sys';
+  storeSettings(); renderRing(); ringDialog();
 }
 
 /* ---------- tự đặt số ---------- */

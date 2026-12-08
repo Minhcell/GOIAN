@@ -1,24 +1,29 @@
 'use strict';
 /* ---------------- cuộc gọi ---------------- */
-let ringCtx = null, ringTimer = null;
-function ring(kind) { // 'in' chuông đến, 'out' tút chờ
+/* ---- chuông: 'in' = cuộc gọi đến (nhạc chuông đã chọn), 'out' = tiếng tút chờ người kia nghe máy ---- */
+let ringAudio = null;
+function ringSrc(id) {
+  if (!id || id === 'sys') return 'tones/codien.wav';
+  if (id.startsWith('t:')) return 'tones/' + id.slice(2) + '.wav';
+  if (id.startsWith('f:')) return IS_APP ? '/rt/' + id.slice(2) : 'tones/codien.wav';
+  return 'tones/codien.wav';
+}
+function ring(kind) {
   stopRing();
+  if (IS_APP && NA.playRing) {
+    if (kind === 'in') NA.playRing(S.set.ring || 'sys'); else NA.playRingback();
+    return;
+  }
   try {
-    ringCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const beep = () => {
-      if (!ringCtx) return;
-      const o = ringCtx.createOscillator(), g = ringCtx.createGain();
-      o.frequency.value = kind === 'in' ? 880 : 425; o.connect(g); g.connect(ringCtx.destination);
-      const t = ringCtx.currentTime, len = kind === 'in' ? 0.9 : 1.2;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(kind === 'in' ? 0.5 : 0.15, t + 0.03);
-      g.gain.setValueAtTime(kind === 'in' ? 0.5 : 0.15, t + len - 0.05); g.gain.linearRampToValueAtTime(0, t + len);
-      o.start(t); o.stop(t + len);
-      if (kind === 'in') NA.vibrate(700);
-    };
-    beep(); ringTimer = setInterval(beep, kind === 'in' ? 2000 : 4000);
+    ringAudio = new Audio(kind === 'in' ? ringSrc(S.set.ring) : 'tones/ringback.wav');
+    ringAudio.loop = true; ringAudio.play().catch(() => { });
+    if (kind === 'in') NA.vibrate(700);
   } catch (e) { }
 }
-function stopRing() { clearInterval(ringTimer); ringTimer = null; if (ringCtx) { try { ringCtx.close(); } catch (e) { } ringCtx = null; } }
+function stopRing() {
+  if (IS_APP && NA.stopRing) NA.stopRing();
+  if (ringAudio) { try { ringAudio.pause(); } catch (e) { } ringAudio = null; }
+}
 
 async function getMedia(video, facing = 'user') {
   return navigator.mediaDevices.getUserMedia({
@@ -45,7 +50,7 @@ async function startCall(video) {
   if (!S.call || S.call.c !== c) return;
   if (!ok) { endCall('Không kết nối được. Người kia cần đang mở app (hoặc app đang chạy nền).'); return; }
   // đợi thêm một chút cho đường đi thẳng (cuộc gọi cần đường này hoặc TURN)
-  for (let i = 0; i < 16 && !direct(c) && S.call && S.call.c === c; i++) await sleep(500);
+  for (let i = 0; i < 6 && !direct(c) && S.call && S.call.c === c; i++) await sleep(500);
   if (!S.call || S.call.c !== c) return;
   S.call.state = 'ringing'; updateCallUI(); ring('out');
   const mc = S.peer.call(c.route, stream, { metadata: { video, cid: S.call.cid } });
@@ -147,7 +152,7 @@ async function acceptCall() {
 }
 /* Báo cuộc gọi đến: app đang mở thì đổ chuông trong app; chạy nền / khóa máy thì dùng giao diện cuộc gọi của Android */
 function incomingAlert(name, video) {
-  if (IS_APP && NA.notifyCall && !NA.isForeground()) NA.notifyCall(name, !!video);
+  if (IS_APP && NA.notifyCall && !NA.isForeground()) NA.notifyCall(name, !!video, S.set.ring || 'sys');
   else { ring('in'); if (!IS_APP) NA.notify(video ? 'Cuộc gọi video đến' : 'Cuộc gọi đến', name, true); }
 }
 window.acceptIncoming = function () { if (S.call && S.call.state === 'incoming') acceptCall(); else if (S.gcall && !S.gcall.joined) gAccept(); };
@@ -189,7 +194,7 @@ function updateCallUI() {
   const c = call.c;
   $('callName').textContent = nameOf(c);
   const st = {
-    connecting: 'Đang kết nối…', ringing: 'Đang đổ chuông…', linking: 'Đang nối đường truyền…',
+    connecting: 'Đang kết nối…', ringing: 'Đang đổ chuông, chờ người nghe máy…', linking: 'Đang nối đường truyền…',
     incoming: call.video ? '🎥 Cuộc gọi video đến' : '📞 Cuộc gọi thoại đến',
     active: (call.weak ? '⚠️ Mạng yếu · ' : '🔒 ') + dur(Date.now() - (call.start || Date.now()))
   }[call.state] || '';
@@ -246,7 +251,7 @@ async function switchCam() {
   }
   try {
     await loadOrCreateIdentity(false);
-    showMyNum(); loadSaved(); loadGroups(); render();
+    showMyNum(); loadSaved(); loadGroups(); render(); if (NA.setRing) NA.setRing(S.set.ring || 'sys');
     await startPeer();
     setTimeout(checkPermsFirstRun, 2500);
   } catch (e) {

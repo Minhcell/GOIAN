@@ -22,6 +22,9 @@ import android.content.MutableContextWrapper;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.content.res.AssetFileDescriptor;
+import org.json.JSONArray;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -79,7 +82,8 @@ public class MainActivity extends Activity {
 
     static final String CH_MSG = "c1";
     static final String CH_CALL = "c2";
-    static final String CH_RING = "c4";
+    static final String CH_RING = "c5";
+    static MediaPlayer ringPlayer;
     static final String ACT_ANSWER = "app.ANSWER";
     static final int REQ_PERM = 11;
     static final int REQ_FILE = 12;
@@ -163,6 +167,7 @@ public class MainActivity extends Activity {
         WebView web = new WebView(ctx);
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(app))
+                .addPathHandler("/rt/", new WebViewAssetLoader.InternalStoragePathHandler(app, new File(app.getFilesDir(), "rt")))
                 .build();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -304,14 +309,11 @@ public class MainActivity extends Activity {
         c.enableVibration(true);
         c.setVibrationPattern(new long[]{0, 800, 600, 800, 600, 800});
         nm.createNotificationChannel(c);
-        NotificationChannel r = new NotificationChannel(CH_RING, "Chuông cuộc gọi đến", NotificationManager.IMPORTANCE_HIGH);
+        try { nm.deleteNotificationChannel("c4"); } catch (Exception ignored) { }
+        NotificationChannel r = new NotificationChannel(CH_RING, "Cuộc gọi đến", NotificationManager.IMPORTANCE_HIGH);
         r.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        r.enableVibration(true);
-        r.setVibrationPattern(new long[]{0, 1000, 800, 1000, 800});
-        r.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-        r.setBypassDnd(false);
+        r.enableVibration(false);
+        r.setSound(null, null); // chuông do app tự phát theo nhạc chuông đã chọn
         nm.createNotificationChannel(r);
         NotificationChannel o = new NotificationChannel(OnlineService.CH, "Trạng thái trực tuyến", NotificationManager.IMPORTANCE_MIN);
         o.setShowBadge(false);
@@ -365,6 +367,57 @@ public class MainActivity extends Activity {
         NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
         nm.cancel(100);
         nm.cancel(101);
+        stopRingStatic(c);
+    }
+
+    static String sRingId = "sys";
+
+    static void stopRingStatic(Context c) {
+        try { if (ringPlayer != null) { ringPlayer.stop(); ringPlayer.release(); } } catch (Exception ignored) { }
+        ringPlayer = null;
+        try { ((Vibrator) c.getSystemService(VIBRATOR_SERVICE)).cancel(); } catch (Exception ignored) { }
+    }
+
+    /** Phát âm thanh: kind 0 = nhạc chuông cuộc gọi đến, 1 = tiếng chờ của người gọi */
+    static void startPlayer(Context app, String id, int kind) {
+        stopRingStatic(app);
+        AudioManager am = (AudioManager) app.getSystemService(AUDIO_SERVICE);
+        if (kind == 0) {
+            int mode = am.getRingerMode();
+            if (mode != AudioManager.RINGER_MODE_SILENT) {
+                Vibrator v = (Vibrator) app.getSystemService(VIBRATOR_SERVICE);
+                long[] pat = {0, 900, 700};
+                if (v != null) {
+                    if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pat, 0)); else v.vibrate(pat, 0);
+                }
+            }
+            if (mode != AudioManager.RINGER_MODE_NORMAL) return; // máy đang im lặng / rung: không phát chuông
+        }
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(kind == 1 ? AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING : AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(kind == 1 ? AudioAttributes.CONTENT_TYPE_SONIFICATION : AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            if (id == null || id.isEmpty() || "sys".equals(id)) {
+                mp.setDataSource(app, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+            } else if (id.startsWith("t:")) {
+                AssetFileDescriptor fd = app.getAssets().openFd("tones/" + id.substring(2).replaceAll("[^a-z0-9]", "") + ".wav");
+                mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+                fd.close();
+            } else if (id.startsWith("f:")) {
+                File f = new File(new File(app.getFilesDir(), "rt"), id.substring(2).replaceAll("[/\\]", ""));
+                if (!f.exists()) { startPlayer(app, "sys", kind); return; }
+                mp.setDataSource(f.getAbsolutePath());
+            } else {
+                mp.setDataSource(app, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+            }
+            mp.setLooping(kind != 2);
+            mp.prepare();
+            mp.start();
+            ringPlayer = mp;
+        } catch (Exception e) {
+            if (!"sys".equals(id) && kind != 1) startPlayer(app, "sys", kind);
+        }
     }
 
     static void wipeAndExit(Context app) {
@@ -499,7 +552,8 @@ public class MainActivity extends Activity {
         }
 
         /** Cuộc gọi đến khi app chạy nền / máy khóa: giao diện cuộc gọi của Android (Nghe / Từ chối), chuông lặp */
-        @JavascriptInterface public void notifyCall(String name, boolean video) {
+        @JavascriptInterface public void notifyCall(String name, boolean video, String ringId) {
+            if (ringId != null && !ringId.isEmpty()) sRingId = ringId;
             Intent open = new Intent(app, MainActivity.class);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             PendingIntent full = PendingIntent.getActivity(app, 2, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -529,8 +583,8 @@ public class MainActivity extends Activity {
                 nb.addAction(new Notification.Action.Builder(null, "Nghe", answer).build());
             }
             Notification n = nb.build();
-            n.flags |= Notification.FLAG_INSISTENT; // chuông lặp tới khi nghe / từ chối / hết giờ
             try { ((NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).notify(101, n); } catch (Exception ignored) { }
+            playRing(sRingId);
             // Đánh thức màn hình
             try {
                 PowerManager pm = (PowerManager) app.getSystemService(POWER_SERVICE);
@@ -631,6 +685,34 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void cancelNotify() { ui.post(() -> cancelNotifications(app)); }
+
+        /* ---- nhạc chuông ---- */
+        @JavascriptInterface public void setRing(String id) { sRingId = id == null ? "sys" : id; }
+        @JavascriptInterface public void playRing(String id) { ui.post(() -> startPlayer(app, id, 0)); }
+        @JavascriptInterface public void previewRing(String id) {
+            ui.post(() -> {
+                startPlayer(app, id, 2);
+                ui.postDelayed(() -> stopRingStatic(app), 8000);
+            });
+        }
+        @JavascriptInterface public void playRingback() { ui.post(() -> startPlayer(app, "t:ringback", 1)); }
+        @JavascriptInterface public void stopRing() { ui.post(() -> stopRingStatic(app)); }
+
+        /** Lưu nhạc chuông người dùng chọn vào vùng riêng của app (gỡ app là mất) */
+        @JavascriptInterface public String addRingtone(String name, String b64) {
+            try {
+                byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                if (data.length > 20 * 1024 * 1024) return "";
+                File dir = new File(app.getFilesDir(), "rt"); dir.mkdirs();
+                String ext = name.contains(".") ? name.substring(name.lastIndexOf('.')).toLowerCase().replaceAll("[^.a-z0-9]", "") : ".mp3";
+                String id = Long.toString(System.currentTimeMillis(), 36) + ext;
+                try (FileOutputStream fo = new FileOutputStream(new File(dir, id))) { fo.write(data); }
+                return id;
+            } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public void delRingtone(String id) {
+            try { new File(new File(app.getFilesDir(), "rt"), id.replaceAll("[/\\]", "")).delete(); } catch (Exception ignored) { }
+        }
 
         @JavascriptInterface public void vibrate(int ms) {
             Vibrator v = (Vibrator) app.getSystemService(VIBRATOR_SERVICE);

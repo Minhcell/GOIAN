@@ -137,6 +137,8 @@ function loadSettings() {
   if (o.turnApi && !o.turnApis.some(x => x.u === o.turnApi)) o.turnApis.push({ u: o.turnApi, on: true });
   o.turnApi = '';
   if (o.defOff === undefined) o.defOff = false;
+  if (!o.ring) o.ring = 'sys';
+  o.rings = Array.isArray(o.rings) ? o.rings : [];
   return o;
 }
 const S = {
