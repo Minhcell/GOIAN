@@ -187,8 +187,9 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <div class="st" style="justify-content:center"><span id="mystat">Đang kết nối…</span></div>
       <div class="row" style="margin-top:10px">
         <button class="btn" onclick="copyNum()">📋 Sao chép</button>
-        <button class="btn" onclick="confirmNewNumber()">🔄 Đổi số mới</button>
+        <button class="btn" onclick="confirmNewNumber()">🔄 Số ngẫu nhiên</button>
       </div>
+      <button class="btn g" style="width:100%;margin-top:8px" onclick="customNumDialog()">✏️ Tự đặt số (10 số)</button>
     </div>
     <div class="card">
       <div class="sw">
@@ -225,14 +226,16 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <div class="lbl" style="margin-top:10px">Mã an toàn của tôi</div>
       <div class="safety" id="mySafety">—</div>
       <button class="btn r" style="width:100%;margin:12px 0" onclick="clearSaved()">Xóa toàn bộ danh bạ trong app</button>
-      <div class="lbl">TURN riêng (không cần nhập)</div>
-      <input id="turnApi" placeholder="Link lấy TURN" style="margin-bottom:8px">
+      <div class="lbl">Máy chủ chuyển tiếp (API TURN)</div>
+      <div id="turnList" style="margin-bottom:8px"></div>
+      <button class="btn" style="width:100%;margin-bottom:12px" onclick="addTurnDialog()">➕ Thêm API TURN</button>
+      <div class="lbl">Hoặc nhập thủ công</div>
       <input id="turnUrl" placeholder="turn:host:port" style="margin-bottom:8px">
       <input id="turnUser" placeholder="Username" style="margin-bottom:8px">
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Mã Hóa v4.3</div>
+    <div class="copy">Gọi Mã Hóa v4.4</div>
   </div>
 </div>
 

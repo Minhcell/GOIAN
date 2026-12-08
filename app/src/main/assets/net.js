@@ -46,11 +46,13 @@ async function iceServers() {
   const list = [];
   const turns = [];
   if (S.set.turnUrl && S.set.turnUser) turns.push({ urls: S.set.turnUrl.split(/[\s,]+/).filter(Boolean), username: S.set.turnUser, credential: S.set.turnPass });
-  for (const u of [S.set.turnApi, TURN_API, SERVER ? serverBase() + '/turn' : '']) {
-    if (!u) continue;
-    try { (await fetchTurnList(u)).forEach(x => turns.push(x)); }
-    catch (e) { if (u === S.set.turnApi) toast('Không lấy được TURN từ link đã nhập'); }
-  }
+  const mine = (S.set.turnApis || []).filter(Boolean);
+  const urls = mine.concat([TURN_API, SERVER ? serverBase() + '/turn' : '']).filter(Boolean);
+  S.turnState = {};
+  await Promise.all(urls.map(async u => {
+    try { const l = await fetchTurnList(u); l.forEach(x => turns.push(x)); S.turnState[u] = l.length ? 'ok' : 'empty'; }
+    catch (e) { S.turnState[u] = 'err'; }
+  }));
   S.hasTurn = turns.some(t => [].concat(t.urls).some(x => /^turns?:/.test(x)));
   S.relayPolicy = !!(S.set.hideIp && S.hasTurn);
   // Ẩn IP: không dùng STUN công cộng (STUN làm lộ IP với máy chủ STUN)
@@ -68,7 +70,7 @@ async function startPeer() {
   const p = new Peer(S.myRoute, opts);
   S.peer = p;
   hookRelay(p);
-  p.on('open', () => { S.online = true; setMyStatus('on', S.relayPolicy ? 'Trực tuyến · đang ẩn IP' : 'Trực tuyến'); });
+  p.on('open', () => { S.online = true; if (S.claiming) { toast('Đã đặt số ' + fmtNum(S.claiming.num)); S.claiming = null; } setMyStatus('on', S.relayPolicy ? 'Trực tuyến · đang ẩn IP' : 'Trực tuyến'); });
   p.on('connection', c => { if (S.peer === p) acceptIncomingConn(c); });
   p.on('call', mc => { if (S.peer === p) onIncomingCall(mc); });
   p.on('disconnected', () => {
@@ -93,7 +95,16 @@ async function startPeer() {
       }
       render();
     } else if (t === 'unavailable-id') {
-      if (S.set.keep) { setMyStatus('off', 'Số này đang mở ở máy khác. Thử lại sau…'); setTimeout(() => S.peer === p && startPeer(), 8000); }
+      if (S.claiming) { // vừa tự đặt số mà số đã có máy khác dùng → trả lại số cũ
+        const back = S.claiming; S.claiming = null;
+        NA.secureSet('customNum', back.prev || '');
+        toast('Số ' + fmtNum(back.num) + ' đang có người dùng, hãy chọn số khác', 4500);
+        // giữ nguyên khóa và số cũ
+        S.custom = !!back.prev; S.myNum = back.prev || S.autoNum; S.myRoute = routeOf(S.myNum);
+        if (!S.set.keep && !S.custom) NA.secureSet('identity', '');
+        showMyNum(); startPeer(); return;
+      }
+      if (S.set.keep || S.custom) { setMyStatus('off', 'Số này đang mở ở máy khác. Thử lại sau…'); setTimeout(() => S.peer === p && startPeer(), 8000); }
       else { await loadOrCreateIdentity(true); showMyNum(); startPeer(); }
     } else if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') {
       S.online = false; setMyStatus('off', 'Không có mạng. Đang thử lại…');
@@ -285,18 +296,21 @@ async function onData(c, link, d) {
       if (typeof d.n !== 'string' || d.n.length > 64) return;
       if (!link.dh) link.dh = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
       const dh = b64(await crypto.subtle.exportKey('raw', link.dh.publicKey));
-      const sig = await signText(d.n + '|' + S.myRoute + '|' + c.route + '|' + dh);
-      link.send({ t: 'auth', pub: b64(S.pubRaw), dh, sig });
+      const sig = await signText(d.n + '|' + S.myRoute + '|' + c.route + '|' + dh + '|' + S.myNum);
+      link.send({ t: 'auth', pub: b64(S.pubRaw), dh, sig, num: S.myNum });
       return;
     }
     case 'auth': {
       try {
         const raw = unb64(d.pub);
-        const num = await numFromPub(raw);
-        if (routeOf(num) !== c.route) throw new Error('route');
+        // Số tự tạo = băm của khóa (xác thực chặt). Số tự đặt = chấp nhận theo khóa ghim lần đầu.
+        const auto = await numFromPub(raw);
+        const num = String(d.num || auto);
+        if (!NUM_RE.test(num) || routeOf(num) !== c.route) throw new Error('route');
         if (c.num && c.num !== num) throw new Error('num');
         const key = await crypto.subtle.importKey('raw', raw, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64(d.sig), enc.encode(link._chal + '|' + c.route + '|' + S.myRoute + '|' + d.dh));
+        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64(d.sig), enc.encode(link._chal + '|' + c.route + '|' + S.myRoute + '|' + d.dh + '|' + num));
+        c.customNum = num !== auto;
         if (!ok) throw new Error('sig');
         if (!link.dh) link.dh = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
         const theirDh = await crypto.subtle.importKey('raw', unb64(d.dh), { name: 'ECDH', namedCurve: 'P-256' }, false, []);

@@ -166,7 +166,7 @@ function viewImg(url) { const v = $('viewer'); v.innerHTML = '<img src="' + url 
 /* ---------------- giao diện ---------------- */
 function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
 function setMyStatus(cls, t) { $('mydot').className = 'dot ' + cls; $('mydot').title = t; $('mystat').textContent = t; }
-function showMyNum() { $('mynum').textContent = fmtNum(S.myNum); $('mycarrier').textContent = carrierOf(S.myNum); $('mySafety').textContent = S.mySafety; }
+function showMyNum() { $('mynum').textContent = fmtNum(S.myNum); $('mycarrier').textContent = S.custom ? 'Số tự đặt' : carrierOf(S.myNum); $('mySafety').textContent = S.mySafety; }
 function ago(t) {
   const d = new Date(t), now = new Date();
   return d.toDateString() === now.toDateString() ? hhmm(t) : d.getDate() + '/' + (d.getMonth() + 1) + ' ' + hhmm(t);
@@ -410,7 +410,7 @@ function checkPermsFirstRun() {
 function openSettings() {
   ['keep', 'panic', 'onlyKnown', 'hideIp'].forEach(k => $('tg_' + k).classList.toggle('on', !!S.set[k]));
   $('selTtl').value = String(S.set.ttl);
-  $('turnApi').value = S.set.turnApi || ''; $('turnUrl').value = S.set.turnUrl; $('turnUser').value = S.set.turnUser; $('turnPass').value = S.set.turnPass;
+  renderTurnList(); $('turnUrl').value = S.set.turnUrl; $('turnUser').value = S.set.turnUser; $('turnPass').value = S.set.turnPass;
   $('hideNote').textContent = S.set.hideIp ? (S.hasTurn ? 'Đang ẩn IP: người kia và nhà mạng của họ không thấy IP của bạn.' : 'Chưa có máy chủ chuyển tiếp nên chưa ẩn được IP.') : 'Đang tắt: kết nối thẳng 2 máy (nhanh hơn nhưng lộ IP với người kia).';
   renderPerms();
   show('settings');
@@ -427,10 +427,61 @@ async function toggleSetting(k) {
   openSettings();
 }
 function saveTurn() {
-  S.set.turnApi = $('turnApi').value.trim(); S.set.turnUrl = $('turnUrl').value.trim(); S.set.turnUser = $('turnUser').value.trim(); S.set.turnPass = $('turnPass').value.trim();
+  S.set.turnUrl = $('turnUrl').value.trim(); S.set.turnUser = $('turnUser').value.trim(); S.set.turnPass = $('turnPass').value.trim();
   storeSettings(); toast('Đã lưu, đang kết nối lại…');
   closeAllConns(); startPeer();
 }
+/* ---------- API TURN do người dùng thêm ---------- */
+function turnLabel(u) { try { const x = new URL(u); return x.hostname; } catch (e) { return u.slice(0, 40); } }
+function renderTurnList() {
+  const arr = S.set.turnApis || [];
+  const st = S.turnState || {};
+  const items = [];
+  if (TURN_API) items.push('<div class="prow"><span>' + (st[TURN_API] === 'ok' ? '✅' : st[TURN_API] === 'err' ? '⚠️' : '⏳') + '</span><div><b>Mặc định</b><small>Có sẵn trong app</small></div></div>');
+  arr.forEach((u, i) => items.push('<div class="prow"><span>' + (st[u] === 'ok' ? '✅' : st[u] === 'err' ? '⚠️' : '⏳') + '</span><div><b>API ' + (i + 1) + '</b><small>' + esc(turnLabel(u)) + (st[u] === 'err' ? ' · không lấy được' : '') + '</small></div><button class="btn r" onclick="removeTurn(' + i + ')">Xóa</button></div>'));
+  $('turnList').innerHTML = items.join('') || '<small style="color:var(--mut)">Chưa có</small>';
+}
+function addTurnDialog() {
+  ask('Thêm API TURN', 'Dán link lấy TURN (dạng https://…/api/v1/turn/credentials?apiKey=…)', [['Hủy', ''], ['Thêm', 'g', async () => {
+    const u = ($('askIn').value || '').trim();
+    if (!/^https:\/\/[^\s]+$/.test(u)) { toast('Link không hợp lệ'); return; }
+    S.set.turnApis = S.set.turnApis || [];
+    if (S.set.turnApis.includes(u)) { toast('Link này đã có'); return; }
+    toast('Đang kiểm tra link…');
+    try {
+      const l = await fetchTurnList(u);
+      if (!l.length) throw new Error('empty');
+    } catch (e) { toast('Link không trả về máy chủ TURN nào'); return; }
+    S.set.turnApis.push(u); storeSettings();
+    toast('Đã thêm, đang kết nối lại…'); closeAllConns(); await startPeer(); renderTurnList();
+  }]], '');
+}
+function removeTurn(i) {
+  const u = (S.set.turnApis || [])[i]; if (!u) return;
+  ask('Xóa API ' + (i + 1) + '?', turnLabel(u), [['Hủy', ''], ['Xóa', 'r', async () => {
+    S.set.turnApis.splice(i, 1); storeSettings(); closeAllConns(); await startPeer(); renderTurnList();
+  }]]);
+}
+
+/* ---------- tự đặt số ---------- */
+function customNumDialog() {
+  if (S.call || S.gcall) { toast('Đang trong cuộc gọi'); return; }
+  ask('Tự đặt số', 'Nhập đủ 10 số. Người đã lưu số cũ của bạn sẽ không liên lạc được qua số cũ nữa.', [['Hủy', ''], ['Đặt số', 'g', async () => {
+    const n = cleanNum($('askIn').value);
+    if (!NUM_RE.test(n)) { toast('Số phải đủ 10 chữ số'); return; }
+    if (n === S.myNum) { toast('Đây đang là số của bạn'); return; }
+    if (S.contacts.has(n)) { toast('Số này đang có trong danh bạ của bạn'); return; }
+    const prev = NA.secureGet('customNum') || '';
+    await persistIdentity();            // giữ nguyên khóa hiện tại
+    NA.secureSet('customNum', n);
+    S.claiming = { num: n, prev };
+    closeAllConns(); S.cur = null; S.curG = null;
+    await loadOrCreateIdentity(false); showMyNum(); render();
+    startPeer();
+  }]], '');
+  const inp = $('askIn'); inp.setAttribute('inputmode', 'numeric'); inp.maxLength = 12; inp.placeholder = '0xxx xxx xxx';
+}
+
 function closeAllConns() {
   S.byRoute.forEach(c => {
     if (c.conn) { try { c.conn.close(); } catch (e) { } }
@@ -443,6 +494,7 @@ function confirmNewNumber() {
   ask('Đổi sang số mới?', 'Số hiện tại bị hủy vĩnh viễn, tin nhắn trong phiên bị xóa. Danh bạ vẫn giữ.', [['Hủy', ''], ['Đổi số', 'r', async () => {
     S.byRoute.forEach(c => clearChat(c, false));
     closeAllConns(); S.cur = null;
+    NA.secureSet('customNum', '');
     await loadOrCreateIdentity(true); showMyNum(); render(); startPeer();
     toast('Số mới: ' + fmtNum(S.myNum));
   }]]);

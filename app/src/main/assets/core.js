@@ -91,7 +91,7 @@ const PREFIXES = CARRIERS.flatMap(([, p]) => p);
 function carrierOf(n) { const c = CARRIERS.find(([, p]) => p.includes(String(n).slice(0, 3))); return c ? c[0] : ''; }
 function fmtNum(n) { return n ? String(n).replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3') : ''; }
 function cleanNum(s) { return (s || '').replace(/\D/g, ''); }
-const NUM_RE = /^0\d{9}$/;
+const NUM_RE = /^\d{10}$/;
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function hhmm(t) { const d = new Date(t); return d.getHours().toString().padStart(2, '0') + ':' + d.getMinutes().toString().padStart(2, '0'); }
 function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
@@ -131,8 +131,11 @@ function routeOf(num) { let r = routeCache.get(num); if (!r) { r = 'g' + sha256h
 
 /* ---------------- cài đặt ---------------- */
 function loadSettings() {
-  const d = { keep: false, ttl: 0, panic: false, onlyKnown: false, hideIp: true, turnUrl: '', turnUser: '', turnPass: '', turnApi: '' };
-  try { return Object.assign(d, JSON.parse(localStorage.getItem('s1') || '{}')); } catch (e) { return d; }
+  const d = { keep: false, ttl: 0, panic: false, onlyKnown: false, hideIp: true, turnUrl: '', turnUser: '', turnPass: '', turnApi: '', turnApis: [] };
+  let o; try { o = Object.assign(d, JSON.parse(localStorage.getItem('s1') || '{}')); } catch (e) { o = d; }
+  if (o.turnApi && !o.turnApis.includes(o.turnApi)) o.turnApis.push(o.turnApi);
+  o.turnApi = '';
+  return o;
 }
 const S = {
   set: loadSettings(),
@@ -160,7 +163,8 @@ async function safetyPair(a, b) {
 }
 async function loadOrCreateIdentity(forceNew) {
   let kp = null;
-  if (S.set.keep && !forceNew) {
+  const custom = forceNew ? '' : NA.secureGet('customNum');
+  if ((S.set.keep || custom) && !forceNew) {
     try {
       const st = JSON.parse(NA.secureGet('identity') || 'null');
       if (st) {
@@ -173,10 +177,13 @@ async function loadOrCreateIdentity(forceNew) {
   if (!kp) kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   S.keys = kp;
   S.pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
-  S.myNum = await numFromPub(S.pubRaw);
+  S.autoNum = await numFromPub(S.pubRaw);
+  S.custom = NUM_RE.test(custom || '');
+  S.myNum = S.custom ? custom : S.autoNum;
   S.myRoute = routeOf(S.myNum);
   S.mySafety = await safetyFromPub(S.pubRaw);
-  if (S.set.keep) await persistIdentity(); else NA.secureSet('identity', '');
+  // số tự đặt cần giữ nguyên khóa để người khác nhận ra (ghim khóa)
+  if (S.set.keep || S.custom) await persistIdentity(); else NA.secureSet('identity', '');
 }
 async function persistIdentity() {
   try {
