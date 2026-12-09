@@ -93,7 +93,7 @@ function toHex(b){return Array.from(new Uint8Array(b),x=>x.toString(16).padStart
 async function makeCode(){
   const pw=getPw();if(!pw)return;
   const dev=document.getElementById('dev').value.toUpperCase().replace(/[^0-9A-F]/g,'');
-  if(dev.length<10){alert('Mã máy chưa đủ (phải đủ 10 ký tự hex)');return;}
+  if(dev.length<13){alert('Mã máy chưa đủ (từ 13 ký tự hex trở lên)');return;}
   const k=await GKEY.derive(pw);
   const sig=GKEY.sign(k.dbytes,'unlock2|'+dev);
   document.getElementById('unlock').textContent=toHex(sig).match(/.{1,8}/g).join('-');

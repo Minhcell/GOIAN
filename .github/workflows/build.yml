@@ -115,8 +115,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.10.${{ github.run_number }}
-          name: Gọi Ẩn v4.10.${{ github.run_number }}
+          tag_name: v4.11.${{ github.run_number }}
+          name: Gọi Ẩn v4.11.${{ github.run_number }}
           make_latest: true
           files: GoiAn.apk
           body: |

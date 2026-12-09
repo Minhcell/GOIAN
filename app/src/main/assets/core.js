@@ -32,9 +32,9 @@ async function deviceCodeRaw() {
   let id = NA.secureGet('installId');
   if (!id || id.length < 16) { id = rid(16); NA.secureSet('installId', id); }
   const h = await hashBytes(enc.encode('dev2|' + id));
-  return hexOf(h.slice(0, 5)).toUpperCase();
+  return hexOf(h.slice(0, 8)).toUpperCase(); // 16 ký tự hex
 }
-async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,5}/g).join('-'); }
+async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,4}/g).join('-'); }
 async function isActivated() { return !gateOn() || NA.secureGet('activated') === '1'; }
 async function tryActivate(input) {
   try {
