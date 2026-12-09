@@ -27,17 +27,18 @@ function b64urlToBytes(s) {
   return unb64(s);
 }
 function gateOn() { return UNLOCK_PUBKEY && !UNLOCK_PUBKEY.startsWith('__'); }
+function hexToBytes(x) { x = String(x || '').toUpperCase().replace(/[^0-9A-F]/g, ''); if (x.length % 2) x = x.slice(0, -1); const a = new Uint8Array(x.length / 2); for (let i = 0; i < a.length; i++) a[i] = parseInt(x.substr(i * 2, 2), 16); return a; }
 async function deviceCodeRaw() {
   let id = NA.secureGet('installId');
   if (!id || id.length < 16) { id = rid(16); NA.secureSet('installId', id); }
   const h = await hashBytes(enc.encode('dev2|' + id));
-  return b32(h.slice(0, 5));
+  return hexOf(h.slice(0, 5)).toUpperCase();
 }
-async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,4}/g).join('-'); }
+async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,5}/g).join('-'); }
 async function isActivated() { return !gateOn() || NA.secureGet('activated') === '1'; }
 async function tryActivate(input) {
   try {
-    const sig = b64urlToBytes(input);
+    const sig = hexToBytes(input);
     if (sig.length < 32) return false;
     const key = await crypto.subtle.importKey('raw', b64urlToBytes(UNLOCK_PUBKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
     const dev = await deviceCodeRaw();

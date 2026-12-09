@@ -42,7 +42,7 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
 <div class="card">
   <h2>Tạo mã mở khóa cho người dùng</h2>
   <label>Mã máy người dùng gửi tới</label>
-  <input id="dev" placeholder="VD: WCR9-77DN" autocapitalize="characters" autocomplete="off">
+  <input id="dev" placeholder="VD: A3F2-9B1C-7D" autocapitalize="characters" autocomplete="off">
   <button class="g" onclick="makeCode()">Tạo mã mở khóa</button>
   <div id="unlockOut" class="hide">
     <label style="margin-top:12px">Mã mở khóa — gửi cho người dùng:</label>
@@ -89,13 +89,14 @@ async function showPub(){
   document.getElementById('pub').textContent=b64url(k.pub);
   document.getElementById('pubOut').classList.remove('hide');
 }
+function toHex(b){return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();}
 async function makeCode(){
   const pw=getPw();if(!pw)return;
-  const dev=document.getElementById('dev').value.toUpperCase().replace(/[^0-9A-Z]/g,'');
-  if(dev.length<8){alert('Mã máy chưa đủ');return;}
+  const dev=document.getElementById('dev').value.toUpperCase().replace(/[^0-9A-F]/g,'');
+  if(dev.length<10){alert('Mã máy chưa đủ (phải đủ 10 ký tự hex)');return;}
   const k=await GKEY.derive(pw);
   const sig=GKEY.sign(k.dbytes,'unlock2|'+dev);
-  document.getElementById('unlock').textContent=b64url(sig);
+  document.getElementById('unlock').textContent=toHex(sig).match(/.{1,8}/g).join('-');
   document.getElementById('unlockOut').classList.remove('hide');
 }
 </script>
