@@ -243,12 +243,7 @@ async function switchCam() {
 
 
 /* ---------------- khởi động ---------------- */
-(async function init() {
-  if (NA.ready) await NA.ready;
-  if (!window.crypto || !crypto.subtle || !window.RTCPeerConnection || !window.Peer) {
-    setMyStatus('off', IS_APP ? 'WebView không hỗ trợ. Hãy cập nhật "Android System WebView" và "Chrome".' : 'Trình duyệt không hỗ trợ. Trên iPhone hãy dùng Safari (iOS 15 trở lên).');
-    return;
-  }
+async function startApp() {
   try {
     await loadOrCreateIdentity(false);
     showMyNum(); loadSaved(); loadGroups(); render(); if (NA.setRing) NA.setRing(S.set.ring || 'sys');
@@ -267,4 +262,14 @@ async function switchCam() {
   }, 20000);
   // dò xem danh bạ ai đang trực tuyến (im lặng)
   setTimeout(() => S.contacts.forEach(c => { if (c.saved && !ready(c)) { c.quiet = true; ensureConn(c, 15000).then(() => setTimeout(() => c.quiet = false, 8000)); } }), 3000);
+}
+window.startApp = startApp;
+(async function init() {
+  if (NA.ready) await NA.ready;
+  if (!window.crypto || !crypto.subtle || !window.RTCPeerConnection || !window.Peer) {
+    setMyStatus('off', IS_APP ? 'WebView không hỗ trợ. Hãy cập nhật "Android System WebView" và "Chrome".' : 'Trình duyệt không hỗ trợ. Trên iPhone hãy dùng Safari (iOS 15 trở lên).');
+    return;
+  }
+  if (!(await isActivated())) { showLock(); return; }
+  startApp();
 })();

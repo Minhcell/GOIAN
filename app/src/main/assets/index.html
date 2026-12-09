@@ -122,6 +122,12 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .tab{font-size:13px;padding:9px 2px}
 .prow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.prow:last-child{border-bottom:0}.prow div{flex:1}.prow small{display:block;color:var(--mut);font-size:12px;line-height:1.35}.prow .btn{flex:none;padding:7px 12px}
 .tlist summary{padding:8px 0;font-weight:600;cursor:pointer}.tlist .tg{margin-left:6px}
+#lock{position:fixed;inset:0;background:var(--bg);z-index:70;display:none;align-items:center;justify-content:center;padding:22px}
+#lock.on{display:flex}
+.lockbox{max-width:420px;width:100%;text-align:center}
+.lockbox h2{font-size:22px;margin:0 0 10px}
+.lockbox p{color:var(--mut);line-height:1.5;margin:0 0 20px}
+.lockbox .lbl{text-align:left}
 </style>
 </head>
 <body>
@@ -237,7 +243,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Mã Hóa v4.8</div>
+    <div class="copy">Gọi Mã Hóa v4.9</div>
   </div>
 </div>
 
@@ -257,6 +263,19 @@ input:focus,textarea:focus{border-color:var(--ac)}
   <div class="ghead"><b id="gname"></b><small id="gstat"></small></div>
   <div id="ggrid" class="ggrid"></div>
   <div class="cbtns" id="gbtns"></div>
+</div>
+
+<div id="lock">
+  <div class="lockbox">
+    <h2>🔒 Kích hoạt ứng dụng</h2>
+    <p>Ứng dụng cần được kích hoạt trước khi dùng. Gửi <b>mã máy</b> bên dưới cho người quản lý để nhận <b>mã mở khóa</b>.</p>
+    <div class="lbl">Mã máy của bạn</div>
+    <div class="safety" id="lkCode" onclick="copyDevCode()">— — —</div>
+    <button class="btn" style="width:100%;margin:6px 0 16px" onclick="copyDevCode()">📋 Sao chép mã máy</button>
+    <div class="lbl">Nhập mã mở khóa</div>
+    <input id="lkInput" placeholder="Mã mở khóa" autocapitalize="characters" autocomplete="off" spellcheck="false" style="margin-bottom:12px">
+    <button class="btn g" style="width:100%" onclick="doActivate()">Mở khóa</button>
+  </div>
 </div>
 
 <div id="modal"><div class="mbox"><h3 id="mt"></h3><p id="mp"></p><div id="mx"></div><div class="row" id="mb"></div></div></div>

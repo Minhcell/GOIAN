@@ -78,6 +78,12 @@ jobs:
         run: |
           echo "::add-mask::$T"
           python3 -c "import os;p='app/src/main/assets/core.js';s=open(p).read().replace('__TRN__',os.environ['T'].strip());open(p,'w').write(s)"
+      - name: Chèn khóa kích hoạt
+        env:
+          PUB: ${{ secrets.UNLOCK_PUBKEY }}
+        run: |
+          if [ -n "$PUB" ]; then echo "::add-mask::$PUB"; fi
+          python3 tools/inject_unlock.py
       - name: Làm rối mã JavaScript
         run: |
           cd app/src/main/assets
@@ -109,8 +115,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.8.${{ github.run_number }}
-          name: Gọi Ẩn v4.8.${{ github.run_number }}
+          tag_name: v4.9.${{ github.run_number }}
+          name: Gọi Ẩn v4.9.${{ github.run_number }}
           make_latest: true
           files: GoiAn.apk
           body: |

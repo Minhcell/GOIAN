@@ -6,8 +6,8 @@ android {
         applicationId 'app.secure.call'
         minSdk 24
         targetSdk 34
-        versionCode 16
-        versionName '4.8'
+        versionCode 17
+        versionName '4.9'
     }
     signingConfigs {
         rel {

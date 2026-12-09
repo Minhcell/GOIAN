@@ -487,6 +487,27 @@ function removeTurn(i) {
   }]]);
 }
 
+/* ---------- màn hình kích hoạt (app người dùng: chỉ kiểm tra, không tạo mã) ---------- */
+async function showLock() {
+  const code = await deviceCodeShow();
+  const el = document.getElementById('lock');
+  el.querySelector('#lkCode').textContent = code;
+  el.classList.add('on');
+}
+function copyDevCode() { const t = document.getElementById('lkCode').textContent; NA.copy(t.replace(/-/g, '')); toast('Đã sao chép mã máy'); }
+async function doActivate() {
+  const v = document.getElementById('lkInput').value;
+  if (!v.trim()) { toast('Nhập mã mở khóa'); return; }
+  if (await tryActivate(v)) {
+    document.getElementById('lock').classList.remove('on');
+    toast('Mở khóa thành công');
+    startApp();
+  } else {
+    toast('Mã mở khóa không đúng hoặc không phải của máy này', 4000);
+  }
+}
+window.showLock = showLock;
+
 /* ---------- nhạc chuông ---------- */
 const BUILTIN_RINGS = [['sys', 'Mặc định của máy'], ['t:codien', 'Cổ điển'], ['t:nhenhang', 'Nhẹ nhàng'], ['t:dientu', 'Điện tử'], ['t:giaidieu', 'Giai điệu']];
 function ringName(id) {

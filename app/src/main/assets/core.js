@@ -15,6 +15,38 @@ const BUILT_SERVER = '__SRV__';
 const BUILT_TURN = '__TRN__';
 const TURN_DEFAULT = 'mhjNhFjMwQmZmJTM1UWNjNjN5YjNiZWN2QjNlhDM5IWZkFTY9kXZLlGch9zcsFWa05WZkVmcj9ibyVHdvEjdvkGch9SZ2lGbuQWZyVGdl1mLuF2bz9yL6MHc0RHa';
 const TURN_API = BUILT_TURN.startsWith('__') ? atob(TURN_DEFAULT.split('').reverse().join('')) : BUILT_TURN;
+
+// Kích hoạt bằng chữ ký số: app chỉ có KHÓA CÔNG KHAI → chỉ kiểm tra, không tạo được mã.
+// (GitHub chèn khóa công khai khi build; để trống = không yêu cầu kích hoạt)
+const UNLOCK_PUBKEY = '__UNLOCKPUB__';
+const B32A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function b32(bytes) { let bits = 0, val = 0, o = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { o += B32A[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) o += B32A[(val << (5 - bits)) & 31]; return o; }
+function b64urlToBytes(s) {
+  s = String(s || '').trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return unb64(s);
+}
+function gateOn() { return UNLOCK_PUBKEY && !UNLOCK_PUBKEY.startsWith('__'); }
+async function deviceCodeRaw() {
+  let id = NA.secureGet('installId');
+  if (!id || id.length < 16) { id = rid(16); NA.secureSet('installId', id); }
+  const h = await hashBytes(enc.encode('dev2|' + id));
+  return b32(h.slice(0, 5));
+}
+async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,4}/g).join('-'); }
+async function isActivated() { return !gateOn() || NA.secureGet('activated') === '1'; }
+async function tryActivate(input) {
+  try {
+    const sig = b64urlToBytes(input);
+    if (sig.length < 32) return false;
+    const key = await crypto.subtle.importKey('raw', b64urlToBytes(UNLOCK_PUBKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const dev = await deviceCodeRaw();
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, enc.encode('unlock2|' + dev));
+    if (ok) { NA.secureSet('activated', '1'); return true; }
+  } catch (e) { }
+  return false;
+}
+
 const SERVER = window.APP_SERVER || (BUILT_SERVER.startsWith('__') ? null : { host: BUILT_SERVER, port: 443, secure: true });
 
 /* Bản web / iPhone: kho bí mật mã hóa AES-256-GCM, khóa không xuất được, cất trong IndexedDB của trình duyệt */
