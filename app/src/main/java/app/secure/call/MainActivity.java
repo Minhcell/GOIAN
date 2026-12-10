@@ -503,6 +503,17 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return false; }
         }
 
+        @JavascriptInterface public String getDeviceId() {
+            try {
+                String a = Settings.Secure.getString(app.getContentResolver(), Settings.Secure.ANDROID_ID);
+                if (a == null) return "";
+                a = a.replaceAll("[^0-9a-fA-F]", "");
+                if (a.length() > 16) a = a.substring(0, 16);
+                while (a.length() < 16) a = "0" + a;
+                return a.toUpperCase();
+            } catch (Exception e) { return ""; }
+        }
+
         @JavascriptInterface public String getLanIps() {
             StringBuilder sb = new StringBuilder();
             try {

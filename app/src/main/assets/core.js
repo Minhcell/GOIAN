@@ -28,11 +28,23 @@ function b64urlToBytes(s) {
 }
 function gateOn() { return UNLOCK_PUBKEY && !UNLOCK_PUBKEY.startsWith('__'); }
 function hexToBytes(x) { x = String(x || '').toUpperCase().replace(/[^0-9A-F]/g, ''); if (x.length % 2) x = x.slice(0, -1); const a = new Uint8Array(x.length / 2); for (let i = 0; i < a.length; i++) a[i] = parseInt(x.substr(i * 2, 2), 16); return a; }
+function deviceId16() {
+  let did = '';
+  try { did = (NA.getDeviceId ? NA.getDeviceId() : '') || ''; } catch (e) { }
+  did = String(did).toUpperCase().replace(/[^0-9A-F]/g, '');
+  if (did.length < 16) { // web / không lấy được: dùng mã ổn định lưu riêng
+    let w = NA.secureGet('devId16');
+    if (!w || w.length < 16) { w = rid(8).toUpperCase(); NA.secureSet('devId16', w); }
+    did = w;
+  }
+  return (did + '0000000000000000').slice(0, 16);
+}
 async function deviceCodeRaw() {
   let id = NA.secureGet('installId');
   if (!id || id.length < 16) { id = rid(16); NA.secureSet('installId', id); }
   const h = await hashBytes(enc.encode('dev2|' + id));
-  return hexOf(h.slice(0, 8)).toUpperCase(); // 16 ký tự hex
+  // 12 hex ngẫu nhiên theo lần cài + 16 hex mã thiết bị (ANDROID_ID) ở cuối
+  return hexOf(h.slice(0, 6)).toUpperCase() + deviceId16();
 }
 async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,4}/g).join('-'); }
 async function isActivated() { return !gateOn() || NA.secureGet('activated') === '1'; }

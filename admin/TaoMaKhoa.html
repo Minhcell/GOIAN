@@ -48,7 +48,18 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
     <label style="margin-top:12px">Mã mở khóa — gửi cho người dùng:</label>
     <div class="out" id="unlock"></div>
     <button class="g" onclick="copyEl('unlock')">📋 Sao chép mã mở khóa để gửi</button>
+    <label style="margin-top:12px">Mã thiết bị (số thập phân) để ghi sổ:</label>
+    <div class="out" id="imei"></div>
+    <button onclick="addRow()">➕ Lưu dòng này vào danh sách</button>
   </div>
+</div>
+
+<div class="card">
+  <h2>Sổ lưu thiết bị (xuất Excel)</h2>
+  <p class="note">Mỗi lần tạo mã, bấm "Lưu dòng này" để ghi vào sổ. Bấm nút dưới để tải file Excel (CSV) gồm: STT, IMEI, Mã máy, Mã nhập vô app.</p>
+  <div id="count" class="note">Sổ đang có: 0 dòng</div>
+  <button class="g" onclick="exportCsv()">⬇ Tải Excel (CSV)</button>
+  <button onclick="clearRows()">Xóa sổ</button>
 </div>
 
 <script>
@@ -93,14 +104,39 @@ async function showPub(){
   document.getElementById('pubOut').classList.remove('hide');
 }
 function toHex(b){return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();}
+let LAST=null;
+function imeiDec(dev){ if(dev.length<16) return ''; const h=dev.slice(-16); try{return BigInt('0x'+h).toString();}catch(e){return '';} }
 async function makeCode(){
   const pw=getPw();if(!pw)return;
   const dev=document.getElementById('dev').value.toUpperCase().replace(/[^0-9A-F]/g,'');
-  if(dev.length<13){alert('Mã máy chưa đủ (từ 13 ký tự hex trở lên)');return;}
+  if(dev.length<16){alert('Mã máy chưa đủ');return;}
   const k=await GKEY.derive(pw);
   const sig=GKEY.sign(k.dbytes,'unlock2|'+dev);
-  document.getElementById('unlock').textContent=toHex(sig).match(/.{1,8}/g).join('-');
+  const unlock=toHex(sig).match(/.{1,8}/g).join('-');
+  const imei=imeiDec(dev);
+  document.getElementById('unlock').textContent=unlock;
+  document.getElementById('imei').textContent=imei||'(không đọc được)';
   document.getElementById('unlockOut').classList.remove('hide');
+  LAST={imei:imei, dev:dev.match(/.{1,4}/g).join('-'), unlock:unlock};
 }
+function rows(){ try{return JSON.parse(localStorage.getItem('rows')||'[]');}catch(e){return [];} }
+function saveRows(r){ localStorage.setItem('rows',JSON.stringify(r)); document.getElementById('count').textContent='Sổ đang có: '+r.length+' dòng'; }
+function addRow(){
+  if(!LAST){alert('Chưa tạo mã');return;}
+  const r=rows();
+  if(r.some(x=>x.dev===LAST.dev)){ if(!confirm('Máy này đã có trong sổ, lưu thêm lần nữa?')) return; }
+  r.push(LAST); saveRows(r); alert('Đã lưu vào sổ ('+r.length+' dòng)');
+}
+function clearRows(){ if(confirm('Xóa toàn bộ sổ?')){ saveRows([]); } }
+function exportCsv(){
+  const r=rows(); if(!r.length){alert('Sổ trống');return;}
+  let csv='\ufeffSTT,IMEI,Ma may,Ma nhap vo app\n';
+  r.forEach((x,i)=>{ csv+=[i+1,'="'+x.imei+'"','="'+x.dev+'"','="'+x.unlock+'"'].join(',')+'\n'; });
+  const blob=new Blob([csv],{type:'text/csv'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='so_thiet_bi.csv'; document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
+}
+try{ document.addEventListener('DOMContentLoaded',()=>{const r=rows();document.getElementById('count').textContent='Sổ đang có: '+r.length+' dòng';}); }catch(e){}
 </script>
 </body></html>
