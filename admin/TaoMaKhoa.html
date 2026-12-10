@@ -42,7 +42,7 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
 <div class="card">
   <h2>Tạo mã mở khóa cho người dùng</h2>
   <label>Mã máy người dùng gửi tới</label>
-  <input id="dev" placeholder="VD: A3F2-9B1C-7D" autocapitalize="characters" autocomplete="off">
+  <div class="row"><input id="dev" placeholder="Dán mã máy vào đây" autocapitalize="characters" autocomplete="off"><button style="width:auto;margin:0" onclick="document.getElementById('dev').value=''">Xóa</button></div>
   <button class="g" onclick="makeCode()">Tạo mã mở khóa</button>
   <div id="unlockOut" class="hide">
     <label style="margin-top:12px">Mã mở khóa — gửi cho người dùng:</label>
@@ -118,6 +118,7 @@ async function makeCode(){
   document.getElementById('imei').textContent=imei||'(không đọc được)';
   document.getElementById('unlockOut').classList.remove('hide');
   LAST={imei:imei, dev:dev.match(/.{1,4}/g).join('-'), unlock:unlock};
+  document.getElementById('dev').value=''; // tự xóa để dán mã mới
 }
 function rows(){ try{return JSON.parse(localStorage.getItem('rows')||'[]');}catch(e){return [];} }
 function saveRows(r){ localStorage.setItem('rows',JSON.stringify(r)); document.getElementById('count').textContent='Sổ đang có: '+r.length+' dòng'; }
@@ -129,9 +130,10 @@ function addRow(){
 }
 function clearRows(){ if(confirm('Xóa toàn bộ sổ?')){ saveRows([]); } }
 function exportCsv(){
-  const r=rows(); if(!r.length){alert('Sổ trống');return;}
+  const r=rows(); if(!r.length){alert('Sổ trống, chưa có dòng nào để xuất.');return;}
   let csv='\ufeffSTT,IMEI,Ma may,Ma nhap vo app\n';
   r.forEach((x,i)=>{ csv+=[i+1,'="'+x.imei+'"','="'+x.dev+'"','="'+x.unlock+'"'].join(',')+'\n'; });
+  if(window.Saver&&window.Saver.saveFile){ alert(window.Saver.saveFile('so_thiet_bi_'+Date.now()+'.csv',csv)); return; }
   const blob=new Blob([csv],{type:'text/csv'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
   a.download='so_thiet_bi.csv'; document.body.appendChild(a); a.click();
