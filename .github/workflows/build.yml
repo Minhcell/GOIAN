@@ -106,8 +106,12 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           gradle :app:assembleRelease --no-daemon --stacktrace
+      - name: Build công cụ tạo mã (APK)
+        run: gradle :gen:assembleRelease --no-daemon
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk GoiAn.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk GoiAn.apk
+          cp gen/build/outputs/apk/release/gen-release.apk TaoMaKhoa.apk
       - uses: actions/upload-artifact@v4
         with:
           name: GoiAn-apk
@@ -115,10 +119,12 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.13.${{ github.run_number }}
-          name: Gọi Ẩn v4.13.${{ github.run_number }}
+          tag_name: v4.14.${{ github.run_number }}
+          name: Gọi Mã Hóa v4.14.${{ github.run_number }}
           make_latest: true
-          files: GoiAn.apk
+          files: |
+            GoiAn.apk
+            TaoMaKhoa.apk
           body: |
             Gọi Mã Hóa — nhắn tin, gọi thoại, gọi video ẩn danh bằng số ảo, không lưu dữ liệu.
             Tải file **GoiAn.apk** bên dưới và cài lên điện thoại Android (7.0 trở lên).

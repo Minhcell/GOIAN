@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'app.secure.keytool'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'app.secure.keytool'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        rel {
+            storeFile file('../app/release.keystore')
+            storePassword 'k8Tz2pQw'
+            keyAlias 'k'
+            keyPassword 'k8Tz2pQw'
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.rel } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
