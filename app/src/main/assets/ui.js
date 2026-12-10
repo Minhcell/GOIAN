@@ -412,7 +412,7 @@ function openSettings() {
   $('selTtl').value = String(S.set.ttl);
   renderTurnList(); $('turnUrl').value = S.set.turnUrl; $('turnUser').value = S.set.turnUser; $('turnPass').value = S.set.turnPass;
   $('hideNote').textContent = S.set.hideIp ? (S.hasTurn ? 'Đang ẩn IP: người kia và nhà mạng của họ không thấy IP của bạn.' : 'Chưa có máy chủ chuyển tiếp nên chưa ẩn được IP.') : 'Đang tắt: kết nối thẳng 2 máy (nhanh hơn nhưng lộ IP với người kia).';
-  renderPerms(); renderRing();
+  renderPerms(); renderRing(); renderAppPass();
   show('settings');
 }
 function closeSettings() { show(S.cur ? 'chat' : 'home'); if (S.cur) renderMsgs(); }
@@ -487,6 +487,48 @@ function removeTurn(i) {
   }]]);
 }
 
+/* ---------- mật khẩu mở app ---------- */
+function showPasscode() {
+  const el = document.getElementById('passlock');
+  el.classList.add('on');
+  setTimeout(() => { const i = document.getElementById('passInput'); if (i) { i.value = ''; i.focus(); } }, 100);
+}
+async function doPassUnlock() {
+  const v = document.getElementById('passInput').value;
+  if (await checkAppPass(v)) {
+    S.unlocked = true;
+    document.getElementById('passlock').classList.remove('on');
+    document.getElementById('passInput').value = '';
+  } else {
+    toast('Mật khẩu không đúng', 2500);
+    document.getElementById('passInput').value = '';
+  }
+}
+function maybeLock() { if (appPassSet() && !S.unlocked) showPasscode(); }
+function appPassDialog() {
+  if (appPassSet()) {
+    ask('Mật khẩu mở app', 'Bạn đã đặt mật khẩu.', [
+      ['Đổi mật khẩu', '', () => setPassFlow()],
+      ['Bỏ mật khẩu', 'r', () => ask('Bỏ mật khẩu mở app?', '', [['Hủy', ''], ['Bỏ', 'r', async () => { await setAppPass(''); renderAppPass(); toast('Đã bỏ mật khẩu'); }]])],
+      ['Đóng', '']
+    ]);
+  } else setPassFlow();
+}
+function setPassFlow() {
+  ask('Đặt mật khẩu mở app', 'Nhập mật khẩu (4 ký tự trở lên). Mỗi lần mở app sẽ phải nhập. Cuộc gọi đến vẫn hiện khi app chạy nền.', [['Hủy', ''], ['Tiếp', 'g', () => {
+    const p1 = document.getElementById('askIn').value;
+    if (!p1 || p1.length < 4) { toast('Mật khẩu ít nhất 4 ký tự'); return; }
+    ask('Nhập lại mật khẩu', 'Nhập lại để xác nhận.', [['Hủy', ''], ['Lưu', 'g', async () => {
+      if (document.getElementById('askIn').value !== p1) { toast('Hai lần nhập không khớp'); return; }
+      await setAppPass(p1); S.unlocked = true; renderAppPass(); toast('Đã đặt mật khẩu mở app');
+    }]], '');
+    const i = document.getElementById('askIn'); i.type = 'password'; i.setAttribute('inputmode', 'numeric');
+  }]], '');
+  const i = document.getElementById('askIn'); i.type = 'password'; i.setAttribute('inputmode', 'numeric');
+}
+function renderAppPass() { const el = document.getElementById('appPassState'); if (el) el.textContent = appPassSet() ? 'Đang bật' : 'Chưa đặt'; }
+window.showPasscode = showPasscode; window.maybeLock = maybeLock;
+
 /* ---------- màn hình kích hoạt (app người dùng: chỉ kiểm tra, không tạo mã) ---------- */
 async function showLock() {
   const code = await deviceCodeShow();
@@ -501,7 +543,7 @@ async function doActivate() {
   if (await tryActivate(v)) {
     document.getElementById('lock').classList.remove('on');
     toast('Mở khóa thành công');
-    startApp();
+    startApp().then(maybeLock);
   } else {
     toast('Mã mở khóa không đúng hoặc không phải của máy này', 4000);
   }
@@ -626,10 +668,14 @@ window.handleBack = function () {
   return false;
 };
 window.onAppForeground = function () {
+  maybeLock();
   if ($('settings').classList.contains('on')) renderPerms();
   if (S.cur) { S.cur.unread = 0; renderMsgs(); } render();
   if (S.peer && S.peer.destroyed) startPeer();
   else if (S.peer && S.peer.disconnected) { try { S.peer.reconnect(); } catch (e) { startPeer(); } }
 };
 if (!IS_APP) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onAppForeground(); });
-window.onAppBackground = function () { if (S.set.panic && !S.picking && !S.call) wipeAll(); };
+window.onAppBackground = function () {
+  if (!S.call && !S.gcall) S.unlocked = false; // khóa lại, lần mở sau nhập mật khẩu
+  if (S.set.panic && !S.picking && !S.call && !S.gcall) wipeAll();
+};

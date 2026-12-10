@@ -34,8 +34,8 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
   <p class="note">Bấm nút dưới, chép khóa công khai, dán vào GitHub Secret tên <b>UNLOCK_PUBKEY</b>.</p>
   <button class="g" onclick="showPub()">Hiện khóa công khai</button>
   <div id="pubOut" class="hide">
-    <div class="out" id="pub" onclick="copyEl('pub')"></div>
-    <div class="copy">Chạm để sao chép</div>
+    <div class="out" id="pub"></div>
+    <button class="g" onclick="copyEl('pub')">📋 Sao chép khóa công khai</button>
   </div>
 </div>
 
@@ -46,8 +46,8 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
   <button class="g" onclick="makeCode()">Tạo mã mở khóa</button>
   <div id="unlockOut" class="hide">
     <label style="margin-top:12px">Mã mở khóa — gửi cho người dùng:</label>
-    <div class="out" id="unlock" onclick="copyEl('unlock')"></div>
-    <div class="copy">Chạm để sao chép</div>
+    <div class="out" id="unlock"></div>
+    <button class="g" onclick="copyEl('unlock')">📋 Sao chép mã mở khóa để gửi</button>
   </div>
 </div>
 
@@ -81,7 +81,10 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
 <script>
 function b64url(b){let s=btoa(String.fromCharCode(...new Uint8Array(b)));return s.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 function togglePw(){const i=document.getElementById('pw');i.type=i.type==='password'?'text':'password';}
-function copyEl(id){const t=document.getElementById(id).textContent;if(navigator.clipboard)navigator.clipboard.writeText(t);const o=document.getElementById(id);o.style.borderColor='#22c55e';setTimeout(()=>o.style.borderColor='',400);}
+function copyEl(id){const t=document.getElementById(id).textContent.trim();if(!t)return;
+  const done=()=>{const o=document.getElementById(id);o.style.borderColor='#22c55e';setTimeout(()=>o.style.borderColor='',500);alert('Đã sao chép! Dán vào tin nhắn gửi cho người dùng.');};
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>fallback(t,done));}else fallback(t,done);}
+function fallback(t,done){const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done();}catch(e){alert('Hãy chạm giữ để chép thủ công.');}document.body.removeChild(ta);}
 function getPw(){const v=document.getElementById('pw').value.trim();if(v.length<8){alert('Câu mật khẩu nên dài ít nhất 8 ký tự');return null;}return v;}
 async function showPub(){
   const pw=getPw();if(!pw)return;

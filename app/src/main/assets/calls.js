@@ -271,5 +271,6 @@ window.startApp = startApp;
     return;
   }
   if (!(await isActivated())) { showLock(); return; }
-  startApp();
+  await startApp();
+  maybeLock();
 })();

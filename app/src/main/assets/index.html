@@ -128,6 +128,8 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .lockbox h2{font-size:22px;margin:0 0 10px}
 .lockbox p{color:var(--mut);line-height:1.5;margin:0 0 20px}
 .lockbox .lbl{text-align:left}
+#passlock{position:fixed;inset:0;background:var(--bg);z-index:40;display:none;align-items:center;justify-content:center;padding:22px}
+#passlock.on{display:flex}
 </style>
 </head>
 <body>
@@ -223,6 +225,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
         <button class="tg" id="tg_panic" onclick="toggleSetting('panic')"></button>
       </div>
     </div>
+    <div class="card"><div class="sw"><div><b>🔐 Mật khẩu mở app</b><small id="appPassState">Chưa đặt</small></div><button class="btn" style="flex:none" onclick="appPassDialog()">Đặt</button></div></div>
     <div class="card"><div class="sw"><div><b>🔔 Nhạc chuông</b><small id="ringName">Mặc định của máy</small></div><button class="btn" style="flex:none" onclick="ringDialog()">Chọn</button></div></div>
     <button class="btn r" style="width:100%;margin-bottom:12px" onclick="wipeDialog('all')">🗑 Xóa tin nhắn / cuộc gọi / video cả hai phía</button>
     <div class="card" id="permCard" style="display:none">
@@ -243,7 +246,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Mã Hóa v4.12</div>
+    <div class="copy">Gọi Mã Hóa v4.13</div>
   </div>
 </div>
 
@@ -275,6 +278,15 @@ input:focus,textarea:focus{border-color:var(--ac)}
     <div class="lbl">Nhập mã mở khóa</div>
     <input id="lkInput" placeholder="Dán mã chạy app (hex)" autocapitalize="characters" autocomplete="off" spellcheck="false" style="margin-bottom:12px">
     <button class="btn g" style="width:100%" onclick="doActivate()">Mở khóa</button>
+  </div>
+</div>
+
+<div id="passlock">
+  <div class="lockbox">
+    <h2>🔐 Nhập mật khẩu</h2>
+    <p>Nhập mật khẩu để mở ứng dụng.</p>
+    <input id="passInput" type="password" inputmode="numeric" placeholder="Mật khẩu" autocomplete="off" style="margin-bottom:12px" onkeydown="if(event.key==='Enter')doPassUnlock()">
+    <button class="btn g" style="width:100%" onclick="doPassUnlock()">Mở</button>
   </div>
 </div>
 

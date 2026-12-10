@@ -36,6 +36,13 @@ async function deviceCodeRaw() {
 }
 async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,4}/g).join('-'); }
 async function isActivated() { return !gateOn() || NA.secureGet('activated') === '1'; }
+
+/* ---------- mật khẩu mở app (tùy người dùng đặt) ---------- */
+async function hashPass(pw) { return hexOf(await hashBytes(enc.encode('app|' + pw))); }
+function appPassSet() { return !!NA.secureGet('appPassH'); }
+async function setAppPass(pw) { if (!pw) { NA.secureSet('appPassH', ''); return; } NA.secureSet('appPassH', await hashPass(pw)); }
+async function checkAppPass(pw) { return appPassSet() && (await hashPass(pw)) === NA.secureGet('appPassH'); }
+
 async function tryActivate(input) {
   try {
     const sig = hexToBytes(input);
