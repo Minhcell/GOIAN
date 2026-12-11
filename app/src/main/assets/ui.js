@@ -322,8 +322,9 @@ function bookHtml() {
     '<div class="it"><b>' + esc(c.alias) + '</b><small>' + fmtNum(c.num) + '</small></div>' +
     '<button class="ib sm" onclick="event.stopPropagation();openChat(\'' + c.num + '\')">💬</button>' +
     '<button class="ib sm" onclick="event.stopPropagation();openChat(\'' + c.num + '\');startCall(false)">📞</button>' +
-    '<button class="ib sm" onclick="event.stopPropagation();openChat(\'' + c.num + '\');startCall(true)">🎥</button></div>').join('');
+    '<button class="ib sm" onclick="event.stopPropagation();renameContactNum(\'' + c.num + '\')">✏️</button></div>').join('');
 }
+function renameContactNum(num) { const c = S.contacts.get(num) || contactByNum(num); renameContact(c); }
 function renameContact(c) {
   ask(c.alias ? 'Đổi tên' : 'Lưu vào danh bạ', fmtNum(c.num), [['Hủy', ''], ['Lưu', 'g', () => { c.alias = ($('askIn').value || '').trim().slice(0, 30); saveContact(c); storeSaved(); render(); }]], c.alias);
 }
@@ -331,7 +332,7 @@ function renameContact(c) {
 function clearHistoryBoth(c) {
   ask('Xóa lịch sử trò chuyện?', 'Xóa tin nhắn và lịch sử cuộc gọi với liên hệ này ở cả hai máy. Số đã lưu trong danh bạ vẫn được giữ.', [['Hủy', ''], ['Xóa', 'r', () => {
     clearChat(c, true); clearLogWith(c, 'voice', true); clearLogWith(c, 'video', true);
-    if (!(c.saved && c.alias)) c.ch = false;
+    c.ch = false;
     storeSaved(); render(); toast('Đã xóa lịch sử (giữ danh bạ)');
   }]]);
 }
