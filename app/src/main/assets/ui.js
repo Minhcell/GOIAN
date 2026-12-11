@@ -327,33 +327,46 @@ function bookHtml() {
 function renameContact(c) {
   ask(c.alias ? 'Đổi tên' : 'Lưu vào danh bạ', fmtNum(c.num), [['Hủy', ''], ['Lưu', 'g', () => { c.alias = ($('askIn').value || '').trim().slice(0, 30); saveContact(c); storeSaved(); render(); }]], c.alias);
 }
-function deleteContact(c) {
-  ask('Xóa liên hệ?', 'Xóa số này, tin nhắn và lịch sử gọi ở CẢ HAI máy.', [['Hủy', ''], ['Xóa', 'r', () => {
-    clearChat(c, true); clearLogWith(c, 'voice', true); clearLogWith(c, 'video', true); c.ch = false; c.saved = false; c.alias = ''; storeSaved();
-    if (S.cur === c) goHome(); render();
+// Xóa lịch sử (tin nhắn + cuộc gọi) cả hai máy — GIỮ NGUYÊN số trong danh bạ
+function clearHistoryBoth(c) {
+  ask('Xóa lịch sử trò chuyện?', 'Xóa tin nhắn và lịch sử cuộc gọi với liên hệ này ở cả hai máy. Số đã lưu trong danh bạ vẫn được giữ.', [['Hủy', ''], ['Xóa', 'r', () => {
+    clearChat(c, true); clearLogWith(c, 'voice', true); clearLogWith(c, 'video', true);
+    if (!(c.saved && c.alias)) c.ch = false;
+    storeSaved(); render(); toast('Đã xóa lịch sử (giữ danh bạ)');
   }]]);
 }
+// Chỉ xóa số khỏi danh bạ — KHÔNG đụng tin nhắn/cuộc gọi
+function removeFromBook(c) {
+  ask('Xóa khỏi danh bạ?', 'Chỉ xóa số này khỏi danh bạ (trên máy bạn). Tin nhắn và cuộc gọi không bị ảnh hưởng.', [['Hủy', ''], ['Xóa', 'r', () => {
+    c.saved = false; c.alias = ''; c.pinned = null; storeSaved(); render(); toast('Đã xóa khỏi danh bạ');
+  }]]);
+}
+// Giữ tương thích: deleteContact = xóa lịch sử (không xóa danh bạ nữa)
+function deleteContact(c) { clearHistoryBoth(c); }
 function contactMenu(num) {
   const c = S.contacts.get(num); if (!c) return;
-  ask(nameOf(c), fmtNum(c.num), [
+  const items = [
     ['💬 Nhắn tin', '', () => openChat(num)],
     ['📞 Gọi thoại', '', () => { openChat(num); startCall(false); }],
     ['🎥 Gọi video', '', () => { openChat(num); startCall(true); }],
     [c.alias ? '✏️ Đổi tên' : '💾 Lưu vào danh bạ', '', () => renameContact(c)],
-    ['🗑 Xóa liên hệ + chat 2 bên', 'r', () => deleteContact(c)],
-    ['Đóng', '']
-  ]);
+    ['🧹 Xóa lịch sử (2 bên)', 'r', () => clearHistoryBoth(c)]
+  ];
+  if (c.saved && c.alias) items.push(['🗑 Xóa khỏi danh bạ', 'r', () => removeFromBook(c)]);
+  items.push(['Đóng', '']);
+  ask(nameOf(c), fmtNum(c.num), items);
 }
 function chatMenu() {
   if (S.curG) return gChatMenu();
   const c = S.cur; if (!c) return;
-  ask('Tùy chọn', '', [
+  const items = [
     ['✏️ Đặt tên', '', () => renameContact(c)],
     ['🔐 Mã an toàn', '', showPeerInfo],
-    ['🧹 Xóa chat ở cả hai máy', 'r', () => ask('Xóa cuộc trò chuyện?', 'Toàn bộ tin nhắn và file bị xóa ở cả hai máy.', [['Hủy', ''], ['Xóa', 'r', () => clearChat(c, true)]])],
-    ['🗑 Xóa liên hệ', 'r', () => deleteContact(c)],
-    ['Đóng', '']
-  ]);
+    ['🧹 Xóa lịch sử trò chuyện (2 bên)', 'r', () => clearHistoryBoth(c)]
+  ];
+  if (c.saved && c.alias) items.push(['🗑 Xóa khỏi danh bạ', 'r', () => removeFromBook(c)]);
+  items.push(['Đóng', '']);
+  ask('Tùy chọn', '', items);
 }
 function showPeerInfo() {
   if (S.curG) return gMembersDialog();
