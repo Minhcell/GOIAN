@@ -84,7 +84,7 @@ async function startPeer() {
   const p = new Peer(S.myRoute, opts);
   S.peer = p;
   hookRelay(p);
-  p.on('open', () => { S.online = true; if (S.claiming) { toast('Đã đặt số ' + fmtNum(S.claiming.num)); S.claiming = null; } setMyStatus('on', S.relayPolicy ? 'Trực tuyến · đang ẩn IP' : 'Trực tuyến'); });
+  p.on('open', () => { S.online = true; S.idRetry = 0; if (S.claiming) { toast('Đã đặt số ' + fmtNum(S.claiming.num)); S.claiming = null; } setMyStatus('on', S.relayPolicy ? 'Trực tuyến · đang ẩn IP' : 'Trực tuyến'); });
   p.on('connection', c => { if (S.peer === p) acceptIncomingConn(c); });
   p.on('call', mc => { if (S.peer === p) onIncomingCall(mc); });
   p.on('disconnected', () => {
@@ -118,7 +118,14 @@ async function startPeer() {
         if (!S.set.keep && !S.custom) NA.secureSet('identity', '');
         showMyNum(); startPeer(); return;
       }
-      if (S.set.keep || S.custom) { setMyStatus('off', 'Số này đang mở ở máy khác. Thử lại sau…'); setTimeout(() => S.peer === p && startPeer(), 8000); }
+      if (S.set.keep || S.custom) {
+        // Tổng đài công cộng còn giữ ID cũ của chính mình vài giây — hủy kết nối cũ rồi giành lại ID nhanh
+        S.idRetry = (S.idRetry || 0) + 1;
+        const wait = S.idRetry <= 6 ? 3000 : 8000;
+        setMyStatus('wait', 'Đang kết nối lại…');
+        try { p.destroy(); } catch (er) { }
+        setTimeout(() => { if (S.peer === p || S.peer === null || (S.peer && S.peer.destroyed)) startPeer(); }, wait);
+      }
       else { await loadOrCreateIdentity(true); showMyNum(); startPeer(); }
     } else if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') {
       S.online = false; setMyStatus('off', 'Không có mạng. Đang thử lại…');

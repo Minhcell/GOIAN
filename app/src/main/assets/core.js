@@ -195,7 +195,7 @@ function loadSettings() {
 }
 const S = {
   set: loadSettings(),
-  keys: null, pubRaw: null, myNum: '', myRoute: '', mySafety: '',
+  keys: null, pubRaw: null, myNum: '', myRoute: '', mySafety: '', idRetry: 0,
   peer: null, online: false, hasTurn: false, relayPolicy: false,
   byRoute: new Map(), contacts: new Map(),
   cur: null, call: null, picking: false, reconnectTimer: null,
