@@ -389,6 +389,9 @@ async function onData(c, link, d) {
     case 'busy': if (S.call && S.call.c === c) endCall('Người kia đang bận'); return;
     case 'hangup': if (S.call && S.call.c === c) endCall('Cuộc gọi đã kết thúc'); return;
     case 'cam': if (S.call && S.call.c === c) { S.call.remoteCam = !!d.on; updateCallUI(); } return;
+    case 'vidreq': if (typeof onVidReq === 'function') onVidReq(c, d); return;
+    case 'vidok': if (S.call && S.call.c === c && !S.call.video) toast('Người kia đồng ý, đang chuyển video…'); return;
+    case 'vidno': if (S.call && S.call.c === c) { S.call.vreq = false; if (typeof updateCallUI === 'function') updateCallUI(); toast('Người kia từ chối chuyển video'); } return;
   }
 }
 function opAck(c, d) { if (d.oid) rawSend(c, { t: 'opok', oid: String(d.oid) }); }

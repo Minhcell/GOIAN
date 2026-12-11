@@ -130,6 +130,8 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .lockbox .lbl{text-align:left}
 #passlock{position:fixed;inset:0;background:var(--bg);z-index:40;display:none;align-items:center;justify-content:center;padding:22px}
 #passlock.on{display:flex}
+#callpill{position:fixed;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top));z-index:45;display:none;align-items:center;background:var(--ac2);color:#fff;border-radius:12px;padding:10px 14px;font-weight:600;box-shadow:0 3px 10px #0007}
+#callpill.on{display:flex}
 </style>
 </head>
 <body>
@@ -246,7 +248,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Mã Hóa v4.16</div>
+    <div class="copy">Gọi Mã Hóa v4.17</div>
   </div>
 </div>
 
@@ -289,6 +291,8 @@ input:focus,textarea:focus{border-color:var(--ac)}
     <button class="btn g" style="width:100%" onclick="doPassUnlock()">Mở</button>
   </div>
 </div>
+
+<div id="callpill" onclick="restoreCall()"><span id="callpillText">📞</span><span style="margin-left:8px;opacity:.85">Chạm để quay lại</span></div>
 
 <div id="modal"><div class="mbox"><h3 id="mt"></h3><p id="mp"></p><div id="mx"></div><div class="row" id="mb"></div></div></div>
 <div id="viewer" onclick="this.classList.remove('on');this.innerHTML=''"></div>

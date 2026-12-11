@@ -25,6 +25,9 @@ function stopRing() {
   if (ringAudio) { try { ringAudio.pause(); } catch (e) { } ringAudio = null; }
 }
 
+async function getVideoOnly(facing = 'user') {
+  return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } });
+}
 async function getMedia(video, facing = 'user') {
   return navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -69,6 +72,7 @@ function setCallActive() {
   call.state = 'active'; call.start = Date.now();
   call.timer = setInterval(updateCallUI, 1000);
   NA.setSpeaker(call.speaker);
+  setVideoEls();
   updateCallUI();
 }
 
@@ -116,6 +120,16 @@ function wireMedia(mc) {
 
 async function onIncomingCall(mc) {
   if (mc.metadata && mc.metadata.gcid) { onGroupMedia(mc); return; }
+  if (mc.metadata && mc.metadata.up) { // chân video nâng cấp của cuộc gọi đang diễn ra
+    const call = S.call;
+    if (call && call.cid === String(mc.metadata.cid)) {
+      if (!call.video) { await startVideoLeg(false); }
+      if (!S.call || S.call !== call) { try { mc.close(); } catch (e) {} return; }
+      try { mc.answer(call.vstream || null); } catch (e) { }
+      call.mcV = mc; wireVideoLeg(mc);
+    } else { try { mc.close(); } catch (e) { } }
+    return;
+  }
   const route = String(mc.peer || '');
   if (!/^g[0-9a-f]{40}$/.test(route)) { mc.close(); return; }
   const exist = S.byRoute.get(route);
@@ -168,9 +182,12 @@ function endCall(reason, silent) {
   stopRing(); clearTimeout(call.noAnswer); clearTimeout(call.linkT); clearInterval(call.timer);
   NA.cancelNotify(); NA.setCallMode(false); if (NA.callEnded) NA.callEnded();
   try { call.mc && call.mc.close(); } catch (e) { }
+  try { call.mcV && call.mcV.close(); } catch (e) { }
   if (call.stream) call.stream.getTracks().forEach(t => t.stop());
+  if (call.vstream) call.vstream.getTracks().forEach(t => t.stop());
   ['rv', 'lv', 'ra'].forEach(id => { const v = $(id); v.srcObject = null; });
   $('call').classList.remove('on');
+  $('callpill').classList.remove('on');
   if (call.c && call.c.num && call.cid) {
     const kind = call.video ? 'video' : 'voice';
     addLog({ id: call.cid, num: call.c.num, kind, dir: call.dir === 'out' ? 'out' : (call.start ? 'in' : (call.rejected ? 'rej' : 'missed')), ts: call.t0 || Date.now(), dur: call.start ? Date.now() - call.start : 0 });
@@ -182,10 +199,74 @@ function endCall(reason, silent) {
 function dur(ms) { const s = Math.floor(ms / 1000); return Math.floor(s / 60).toString().padStart(2, '0') + ':' + (s % 60).toString().padStart(2, '0'); }
 
 function attachLocal() {
-  const call = S.call; if (!call || !call.stream) return;
+  const call = S.call; if (!call) return;
   const lv = $('lv');
-  if (call.video && call.stream.getVideoTracks().length) { lv.srcObject = call.stream; lv.play().catch(() => { }); }
+  const vs = call.vstream || call.stream;
+  if (call.video && vs && vs.getVideoTracks().length) { lv.srcObject = vs; lv.play().catch(() => { }); }
   lv.style.transform = call.facing === 'user' ? 'scaleX(-1)' : 'none';
+}
+function setVideoEls() {
+  const call = S.call; if (!call) return;
+  const rv = $('rv'), lv = $('lv');
+  const vr = call.vremote || (call.video && !call.upgraded ? call.remote : null);
+  const vl = call.vstream || (call.video && !call.upgraded ? call.stream : null);
+  if (vr && rv.srcObject !== vr) { rv.srcObject = vr; rv.play().catch(() => { }); }
+  if (vl && lv.srcObject !== vl) { lv.srcObject = vl; lv.play().catch(() => { }); }
+}
+
+/* ---------- chuyển cuộc gọi thường sang video (không ngắt tiếng) ---------- */
+async function reqVideo() {
+  const call = S.call; if (!call || call.state !== 'active' || call.video) return;
+  if (call.vreq) { toast('Đang chờ người kia đồng ý…'); return; }
+  call.vreq = true; updateCallUI();
+  sendTo(call.c, { t: 'vidreq', cid: call.cid });
+  toast('Đã gửi yêu cầu chuyển video, chờ người kia đồng ý…', 4000);
+  setTimeout(() => { if (S.call === call && call.vreq && !call.video) { call.vreq = false; updateCallUI(); } }, 30000);
+}
+function onVidReq(c, d) {
+  const call = S.call;
+  if (!call || call.state !== 'active' || call.video) return;
+  if (d && d.cid && call.cid !== String(d.cid)) return;
+  ask('Chuyển sang gọi video?', nameOf(call.c) + ' muốn chuyển sang gọi video.', [
+    ['Từ chối', 'r', () => sendTo(c, { t: 'vidno', cid: call.cid })],
+    ['Chấp nhận', 'g', () => startVideoLeg(true)]
+  ]);
+}
+// Mở luồng video song song: bên chấp nhận gọi video-only, bên kia tự nhận
+async function startVideoLeg(isAnswerer) {
+  const call = S.call; if (!call || call.video) return;
+  let vs;
+  try { vs = await getVideoOnly(call.facing); }
+  catch (e) { toast('Không mở được camera'); if (isAnswerer) sendTo(call.c, { t: 'vidno', cid: call.cid }); return; }
+  if (!S.call || S.call !== call) { vs.getTracks().forEach(t => t.stop()); return; }
+  call.vstream = vs; call.video = true; call.upgraded = true; call.vreq = false; call.camOff = false;
+  attachLocal(); setVideoEls(); updateCallUI();
+  if (isAnswerer) {
+    sendTo(call.c, { t: 'vidok', cid: call.cid });
+    const mcV = S.peer.call(call.c.route, vs, { metadata: { cid: call.cid, up: 1 } });
+    if (mcV) { call.mcV = mcV; wireVideoLeg(mcV); }
+  }
+}
+function wireVideoLeg(mc) {
+  mc.on('stream', rs => { if (S.call && (S.call.mcV === mc || !S.call.mcV)) { S.call.mcV = mc; S.call.vremote = rs; setVideoEls(); updateCallUI(); } });
+  mc.on('close', () => { if (S.call && S.call.mcV === mc) { S.call.vremote = null; setVideoEls(); } });
+  mc.on('error', () => { });
+}
+
+/* ---------- thu nhỏ màn hình gọi để vừa gọi vừa nhắn tin (không ngắt cuộc gọi) ---------- */
+function minimizeCall() {
+  if (!S.call) return;
+  S.call.min = true;
+  $('call').classList.remove('on');
+  $('callpill').classList.add('on');
+  updateCallUI();
+}
+function restoreCall() {
+  if (!S.call) return;
+  S.call.min = false;
+  $('callpill').classList.remove('on');
+  $('call').classList.add('on');
+  updateCallUI();
 }
 function showCall() { $('call').classList.add('on'); }
 
@@ -199,6 +280,8 @@ function updateCallUI() {
     active: (call.weak ? '⚠️ Mạng yếu · ' : '🔒 ') + dur(Date.now() - (call.start || Date.now()))
   }[call.state] || '';
   $('callStat').textContent = st;
+  // cập nhật thanh thu nhỏ
+  if (call.min) { const pt = $('callpillText'); if (pt) pt.textContent = (call.video ? '🎥 ' : '📞 ') + (call.state === 'active' ? dur(Date.now() - (call.start || Date.now())) : '…'); }
   const showVid = call.video && call.state === 'active';
   $('rv').style.display = showVid && call.remoteCam !== false ? 'block' : 'none';
   $('lv').style.display = call.video && !call.camOff && call.stream ? 'block' : 'none';
@@ -213,7 +296,10 @@ function updateCallUI() {
     if (call.video) {
       h += B(call.camOff ? '🚫' : '📷', call.camOff ? 'Bật cam' : 'Tắt cam', 'toggleCam()', call.camOff ? 'off' : '');
       h += B('🔄', 'Đổi cam', 'switchCam()');
+    } else if (call.state === 'active') {
+      h += B('🎥', call.vreq ? 'Đang chờ…' : 'Chuyển video', 'reqVideo()', call.vreq ? 'off' : '');
     }
+    if (call.state === 'active') h += B('➖', 'Thu nhỏ', 'minimizeCall()');
     h += B('📵', 'Kết thúc', 'hangup()', 'end');
   }
   $('cbtns').innerHTML = h;
@@ -221,22 +307,24 @@ function updateCallUI() {
 function toggleMute() { const c = S.call; if (!c || !c.stream) return; c.muted = !c.muted; c.stream.getAudioTracks().forEach(t => t.enabled = !c.muted); updateCallUI(); }
 function toggleSpeaker() { const c = S.call; if (!c) return; c.speaker = !c.speaker; NA.setSpeaker(c.speaker); updateCallUI(); }
 function toggleCam() {
-  const c = S.call; if (!c || !c.stream) return;
-  c.camOff = !c.camOff; c.stream.getVideoTracks().forEach(t => t.enabled = !c.camOff);
+  const c = S.call; if (!c) return;
+  const vs = c.vstream || c.stream; if (!vs) return;
+  c.camOff = !c.camOff; vs.getVideoTracks().forEach(t => t.enabled = !c.camOff);
   rawSend(c.c, { t: 'cam', on: !c.camOff }); updateCallUI();
 }
 async function switchCam() {
-  const c = S.call; if (!c || !c.stream || !c.video) return;
+  const c = S.call; if (!c || !c.video) return;
+  const vs = c.vstream || c.stream; if (!vs) return;
   const facing = c.facing === 'user' ? 'environment' : 'user';
   try {
     const ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: facing }, width: { ideal: 640 }, height: { ideal: 480 } } });
     const nt = ns.getVideoTracks()[0];
-    const old = c.stream.getVideoTracks()[0];
-    const pc = c.mc && c.mc.peerConnection;
+    const old = vs.getVideoTracks()[0];
+    const pc = (c.mcV || c.mc) && (c.mcV || c.mc).peerConnection;
     const sender = pc && pc.getSenders().find(s => s.track && s.track.kind === 'video');
     if (sender) await sender.replaceTrack(nt);
-    if (old) { c.stream.removeTrack(old); old.stop(); }
-    c.stream.addTrack(nt); nt.enabled = !c.camOff;
+    if (old) { vs.removeTrack(old); old.stop(); }
+    vs.addTrack(nt); nt.enabled = !c.camOff;
     c.facing = facing; attachLocal();
   } catch (e) { toast('Máy không có camera còn lại'); }
 }
