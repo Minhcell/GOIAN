@@ -57,7 +57,7 @@ function clearLogWith(c, kind, tell) {
 }
 function clearTab(kind) {
   if (kind === 'msg') {
-    Array.from(S.contacts.values()).filter(c => c.ch || c.msgs.length).forEach(c => { clearChat(c, true); c.ch = false; });
+    Array.from(S.contacts.values()).filter(c => c.ch || c.msgs.length).forEach(c => { clearChat(c, true); if (!(c.saved && c.alias)) c.ch = false; });
     storeSaved();
     S.groups.forEach(g => { gClear(g); if (canDelete(g)) gSendAll(g, { t: 'gclear', gid: g.gid }, true); });
   } else {
@@ -183,10 +183,10 @@ function render() {
   let html = '';
   if (S.tab === 'book') html = bookHtml();
   else if (S.tab === 'msg') {
-    const arr = Array.from(S.contacts.values()).filter(c => c.num && (c.ch || c.msgs.length)).sort((a, b) => b.last - a.last);
+    const arr = Array.from(S.contacts.values()).filter(c => c.num && (c.ch || c.msgs.length || (c.saved && c.alias))).sort((a, b) => b.last - a.last);
     html = gListHtml() + arr.map(c => {
       const last = c.msgs.filter(m => m.from !== 'sys').slice(-1)[0];
-      const prev = last ? (last.from === 'me' ? 'Bạn: ' : '') + (last.file ? '📎 ' + last.file.name : last.text) : '';
+      const prev = last ? (last.from === 'me' ? 'Bạn: ' : '') + (last.file ? '📎 ' + last.file.name : last.text) : 'Đã lưu danh bạ · nhấn để gọi';
       return '<div class="item" onclick="openChat(\'' + c.num + '\')" oncontextmenu="contactMenu(\'' + c.num + '\');return false">' +
         '<div class="av">' + esc((c.alias || '#')[0].toUpperCase()) + '<span class="dot ' + (ready(c) ? 'on' : (c.connecting ? 'wait' : '')) + '"></span></div>' +
         '<div class="it"><b>' + esc(nameOf(c)) + '</b><small>' + esc(prev) + '</small></div>' +
