@@ -16,6 +16,8 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
 .note{color:var(--mut);font-size:13px;line-height:1.5}
 .hide{display:none}.copy{font-size:12px;color:var(--mut);margin-top:4px;text-align:center}
 .row{display:flex;gap:8px;align-items:center}.row input{flex:1}
+select{width:100%;background:#1b2740;border:1px solid var(--line);border-radius:10px;color:var(--tx);padding:11px 12px;font:inherit;outline:none}
+.row select{flex:1}
 </style></head><body>
 <h1>🔑 Tạo mã khóa — chỉ người quản lý</h1>
 <p class="warn">⚠️ Giữ kín CÂU MẬT KHẨU. Ai biết câu này thì tạo được mã mở khóa cho mọi máy. KHÔNG gửi file này cho người dùng.</p>
@@ -43,9 +45,35 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
   <h2>Tạo mã mở khóa cho người dùng</h2>
   <label>Mã máy người dùng gửi tới</label>
   <div class="row"><input id="dev" placeholder="Dán mã máy vào đây" autocapitalize="characters" autocomplete="off"><button style="width:auto;margin:0" onclick="document.getElementById('dev').value=''">Xóa</button></div>
+  <label style="margin-top:12px">Thời hạn sử dụng (tính từ lúc người dùng nhập mã mở khóa)</label>
+  <select id="dur" onchange="durChange()">
+    <option value="0">Vĩnh viễn</option>
+    <option value="15">15 phút</option>
+    <option value="30">30 phút</option>
+    <option value="60">1 giờ</option>
+    <option value="120">2 giờ</option>
+    <option value="360">6 giờ</option>
+    <option value="720">12 giờ</option>
+    <option value="1440">1 ngày</option>
+    <option value="2880">2 ngày</option>
+    <option value="4320">3 ngày</option>
+    <option value="10080">7 ngày</option>
+    <option value="21600">15 ngày</option>
+    <option value="43200">30 ngày</option>
+    <option value="129600">90 ngày</option>
+    <option value="262800">6 tháng</option>
+    <option value="525600">1 năm</option>
+    <option value="custom">Tự nhập…</option>
+  </select>
+  <div id="durCustom" class="row hide" style="margin-top:8px">
+    <input id="durNum" type="number" min="1" placeholder="Số" inputmode="numeric">
+    <select id="durUnit"><option value="1">phút</option><option value="60">giờ</option><option value="1440" selected>ngày</option></select>
+  </div>
+  <p class="note">Mã có thời hạn chỉ dùng cho app <b>Đo Sóng CGI</b>. App <b>Gọi Mã Hóa</b> chỉ nhận mã <b>Vĩnh viễn</b>.</p>
   <button class="g" onclick="makeCode()">Tạo mã mở khóa</button>
   <div id="unlockOut" class="hide">
     <label style="margin-top:12px">Mã mở khóa — gửi cho người dùng:</label>
+    <div class="note" id="durOut"></div>
     <div class="out" id="unlock"></div>
     <button class="g" onclick="copyEl('unlock')">📋 Sao chép mã mở khóa để gửi</button>
     <label style="margin-top:12px">Mã thiết bị (số thập phân) để ghi sổ:</label>
@@ -56,7 +84,7 @@ button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
 
 <div class="card">
   <h2>Sổ lưu thiết bị (xuất Excel)</h2>
-  <p class="note">Mỗi lần tạo mã, bấm "Lưu dòng này" để ghi vào sổ. Bấm nút dưới để tải file Excel (CSV) gồm: STT, IMEI, Mã máy, Mã nhập vô app.</p>
+  <p class="note">Mỗi lần tạo mã, bấm "Lưu dòng này" để ghi vào sổ. Bấm nút dưới để tải file Excel (CSV) gồm: STT, IMEI, Mã máy, Mã nhập vô app, Thời hạn, Ngày tạo.</p>
   <div id="count" class="note">Sổ đang có: 0 dòng</div>
   <button class="g" onclick="exportCsv()">⬇ Tải Excel (CSV)</button>
   <button onclick="clearRows()">Xóa sổ</button>
@@ -106,18 +134,40 @@ async function showPub(){
 function toHex(b){return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();}
 let LAST=null;
 function imeiDec(dev){ if(dev.length<16) return ''; const h=dev.slice(-16); try{return BigInt('0x'+h).toString();}catch(e){return '';} }
+function durChange(){const v=document.getElementById('dur').value;document.getElementById('durCustom').classList.toggle('hide',v!=='custom');}
+function durMinutes(){
+  const v=document.getElementById('dur').value;
+  if(v!=='custom') return parseInt(v,10);
+  const n=parseInt(document.getElementById('durNum').value,10);
+  if(!(n>0)) return -1;
+  return n*parseInt(document.getElementById('durUnit').value,10);
+}
+function durText(m){
+  if(m===0) return 'Vĩnh viễn';
+  if(m%1440===0) return (m/1440)+' ngày';
+  if(m%60===0) return (m/60)+' giờ';
+  return m+' phút';
+}
 async function makeCode(){
   const pw=getPw();if(!pw)return;
   const dev=document.getElementById('dev').value.toUpperCase().replace(/[^0-9A-F]/g,'');
   if(dev.length<16){alert('Mã máy chưa đủ');return;}
+  const mins=durMinutes();
+  if(mins<0||mins>4294967295){alert('Nhập số thời hạn hợp lệ');return;}
   const k=await GKEY.derive(pw);
-  const sig=GKEY.sign(k.dbytes,'unlock2|'+dev);
-  const unlock=toHex(sig).match(/.{1,8}/g).join('-');
+  let hex;
+  if(mins===0){
+    hex=toHex(GKEY.sign(k.dbytes,'unlock2|'+dev)); // vĩnh viễn: kiểu cũ, dùng được cho cả 2 app
+  }else{
+    hex=toHex(GKEY.sign(k.dbytes,'unlock3|'+dev+'|'+mins))+mins.toString(16).toUpperCase().padStart(8,'0');
+  }
+  const unlock=hex.match(/.{1,8}/g).join('-');
+  document.getElementById('durOut').textContent='Thời hạn: '+durText(mins)+(mins?' (bắt đầu tính khi người dùng nhập mã)':'');
   const imei=imeiDec(dev);
   document.getElementById('unlock').textContent=unlock;
   document.getElementById('imei').textContent=imei||'(không đọc được)';
   document.getElementById('unlockOut').classList.remove('hide');
-  LAST={imei:imei, dev:dev.match(/.{1,4}/g).join('-'), unlock:unlock};
+  LAST={imei:imei, dev:dev.match(/.{1,4}/g).join('-'), unlock:unlock, han:durText(mins), ngay:new Date().toLocaleString('vi-VN')};
   document.getElementById('dev').value=''; // tự xóa để dán mã mới
 }
 function rows(){ try{return JSON.parse(localStorage.getItem('rows')||'[]');}catch(e){return [];} }
@@ -131,8 +181,8 @@ function addRow(){
 function clearRows(){ if(confirm('Xóa toàn bộ sổ?')){ saveRows([]); } }
 function exportCsv(){
   const r=rows(); if(!r.length){alert('Sổ trống, chưa có dòng nào để xuất.');return;}
-  let csv='\ufeffSTT,IMEI,Ma may,Ma nhap vo app\n';
-  r.forEach((x,i)=>{ csv+=[i+1,'="'+x.imei+'"','="'+x.dev+'"','="'+x.unlock+'"'].join(',')+'\n'; });
+  let csv='\ufeffSTT,IMEI,Ma may,Ma nhap vo app,Thoi han,Ngay tao\n';
+  r.forEach((x,i)=>{ csv+=[i+1,'="'+x.imei+'"','="'+x.dev+'"','="'+x.unlock+'"',(x.han||'Vĩnh viễn'),'"'+(x.ngay||'')+'"'].join(',')+'\n'; });
   if(window.Saver&&window.Saver.saveFile){ alert(window.Saver.saveFile('so_thiet_bi_'+Date.now()+'.csv',csv)); return; }
   const blob=new Blob([csv],{type:'text/csv'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
