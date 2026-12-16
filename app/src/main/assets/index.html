@@ -248,7 +248,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
       <input id="turnPass" placeholder="Password" style="margin-bottom:8px">
       <button class="btn g" style="width:100%" onclick="saveTurn()">Lưu &amp; kết nối lại</button>
     </details>
-    <div class="copy">Gọi Mã Hóa v4.21</div>
+    <div class="copy">Gọi Mã Hóa v4.22</div>
   </div>
 </div>
 
@@ -272,8 +272,8 @@ input:focus,textarea:focus{border-color:var(--ac)}
 
 <div id="lock">
   <div class="lockbox">
-    <h2>🔒 Kích hoạt ứng dụng</h2>
-    <p>Ứng dụng cần được kích hoạt trước khi dùng. Gửi <b>mã máy</b> bên dưới cho người quản lý để nhận <b>mã mở khóa</b>.</p>
+    <h2 id="lkTitle">🔒 Kích hoạt ứng dụng</h2>
+    <p id="lkDesc">Ứng dụng cần được kích hoạt trước khi dùng. Gửi <b>mã máy</b> bên dưới cho người quản lý để nhận <b>mã mở khóa</b>.</p>
     <div class="lbl">Mã máy của bạn</div>
     <div class="safety" id="lkCode" onclick="copyDevCode()">— — —</div>
     <button class="btn" style="width:100%;margin:6px 0 16px" onclick="copyDevCode()">📋 Sao chép mã máy</button>

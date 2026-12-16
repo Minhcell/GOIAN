@@ -547,6 +547,12 @@ window.showPasscode = showPasscode; window.maybeLock = maybeLock;
 async function showLock() {
   const code = await deviceCodeShow();
   const el = document.getElementById('lock');
+  const exp = NA.secureGet('actExpired') === '1';
+  const t = document.getElementById('lkTitle'), d = document.getElementById('lkDesc');
+  if (t) t.textContent = exp ? '⏰ Hết hạn sử dụng' : '🔒 Kích hoạt ứng dụng';
+  if (d) d.innerHTML = exp
+    ? 'Thời hạn dùng app đã hết. Gửi <b>mã máy mới</b> bên dưới cho người quản lý để nhận <b>mã gia hạn</b>. Dữ liệu trong app vẫn giữ nguyên.'
+    : 'Ứng dụng cần được kích hoạt trước khi dùng. Gửi <b>mã máy</b> bên dưới cho người quản lý để nhận <b>mã mở khóa</b>.';
   el.querySelector('#lkCode').textContent = code;
   el.classList.add('on');
 }
@@ -554,15 +560,26 @@ function copyDevCode() { const t = document.getElementById('lkCode').textContent
 async function doActivate() {
   const v = document.getElementById('lkInput').value;
   if (!v.trim()) { toast('Nhập mã mở khóa'); return; }
-  if (await tryActivate(v)) {
+  const r = await tryActivate(v);
+  if (r !== false) {
     document.getElementById('lock').classList.remove('on');
-    toast('Mở khóa thành công');
-    startApp().then(maybeLock);
+    document.getElementById('lkInput').value = '';
+    toast(r === 0 ? 'Mở khóa thành công • Vĩnh viễn' : 'Mở khóa thành công • Thời hạn ' + actDurText(r * 60000) + ', tính từ bây giờ', 4000);
+    if (!(window.S && S.peer)) startApp().then(maybeLock); // gia hạn khi app đang chạy: không khởi động lại
   } else {
     toast('Mã mở khóa không đúng hoặc không phải của máy này', 4000);
   }
 }
 window.showLock = showLock;
+// kiểm tra hạn dùng khi app đang mở và mỗi khi quay lại app
+async function checkExpiry() {
+  if (!gateOn()) return;
+  const l = document.getElementById('lock');
+  if (l && l.classList.contains('on')) return;
+  if (!(await isActivated())) showLock();
+}
+setInterval(checkExpiry, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkExpiry(); });
 
 /* ---------- nhạc chuông ---------- */
 const BUILTIN_RINGS = [['sys', 'Mặc định của máy'], ['t:codien', 'Cổ điển'], ['t:nhenhang', 'Nhẹ nhàng'], ['t:dientu', 'Điện tử'], ['t:giaidieu', 'Giai điệu']];

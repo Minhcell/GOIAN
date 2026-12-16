@@ -42,12 +42,44 @@ function deviceId16() {
 async function deviceCodeRaw() {
   let id = NA.secureGet('installId');
   if (!id || id.length < 16) { id = rid(16); NA.secureSet('installId', id); }
-  const h = await hashBytes(enc.encode('dev2|' + id));
+  const gen = parseInt(NA.secureGet('actGen') || '0', 10) || 0; // tăng mỗi lần hết hạn → mã máy mới để gia hạn
+  const h = await hashBytes(enc.encode(gen > 0 ? 'dev2|' + id + '|' + gen : 'dev2|' + id));
   // 12 hex ngẫu nhiên theo lần cài + 16 hex mã thiết bị (ANDROID_ID) ở cuối
   return hexOf(h.slice(0, 6)).toUpperCase() + deviceId16();
 }
 async function deviceCodeShow() { return (await deviceCodeRaw()).match(/.{1,4}/g).join('-'); }
-async function isActivated() { return !gateOn() || NA.secureGet('activated') === '1'; }
+/* ---------- kích hoạt có thời hạn (giống Đo Sóng CGI) ----------
+   Mã vĩnh viễn: 64 byte chữ ký "unlock2|MÃMÁY" (kiểu cũ).
+   Mã có hạn : 64 byte chữ ký "unlock3|MÃMÁY|SỐPHÚT" + 4 byte số phút; tính giờ từ lúc nhập mã. */
+function actNow() { // không lùi được: lấy lớn nhất giữa đồng hồ máy và mốc đã thấy (chống chỉnh lùi giờ)
+  const seen = parseInt(NA.secureGet('maxSeen') || '0', 10) || 0;
+  const n = Math.max(Date.now(), seen);
+  if (n - seen > 30000) NA.secureSet('maxSeen', String(n));
+  return n;
+}
+function actInfo() { try { return JSON.parse(NA.secureGet('actInfo') || 'null'); } catch (e) { return null; } }
+async function isActivated() {
+  if (!gateOn()) return true;
+  if (NA.secureGet('activated') === '1') return true; // mã vĩnh viễn (kể cả máy đã kích hoạt từ bản cũ)
+  const a = actInfo();
+  if (!a || !(a.mins > 0)) return false;
+  if (actNow() < a.start + a.mins * 60000) return true;
+  // hết hạn: khóa lại, đổi sang mã máy mới để xin gia hạn
+  NA.secureSet('actInfo', '');
+  NA.secureSet('actGen', String((parseInt(NA.secureGet('actGen') || '0', 10) || 0) + 1));
+  NA.secureSet('actExpired', '1');
+  return false;
+}
+function actRemainingMs() { // -1 = vĩnh viễn
+  if (!gateOn() || NA.secureGet('activated') === '1') return -1;
+  const a = actInfo(); if (!a || !(a.mins > 0)) return 0;
+  return Math.max(0, a.start + a.mins * 60000 - actNow());
+}
+function actDurText(ms) {
+  if (ms < 0) return 'Vĩnh viễn';
+  const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  return ((d ? d + ' ngày ' : '') + (h ? h + ' giờ ' : '') + (d ? '' : mm + ' phút')).trim();
+}
 
 /* ---------- mật khẩu mở app (tùy người dùng đặt) ---------- */
 async function hashPass(pw) { return hexOf(await hashBytes(enc.encode('app|' + pw))); }
@@ -55,14 +87,28 @@ function appPassSet() { return !!NA.secureGet('appPassH'); }
 async function setAppPass(pw) { if (!pw) { NA.secureSet('appPassH', ''); return; } NA.secureSet('appPassH', await hashPass(pw)); }
 async function checkAppPass(pw) { return appPassSet() && (await hashPass(pw)) === NA.secureGet('appPassH'); }
 
+/* Trả về số phút của mã (0 = vĩnh viễn), false = mã sai */
 async function tryActivate(input) {
   try {
-    const sig = hexToBytes(input);
-    if (sig.length < 32) return false;
+    const all = hexToBytes(input);
+    if (all.length !== 64 && all.length !== 68) return false;
     const key = await crypto.subtle.importKey('raw', b64urlToBytes(UNLOCK_PUBKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
     const dev = await deviceCodeRaw();
-    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, enc.encode('unlock2|' + dev));
-    if (ok) { NA.secureSet('activated', '1'); return true; }
+    if (all.length === 64) {
+      const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, all, enc.encode('unlock2|' + dev));
+      if (ok) { NA.secureSet('activated', '1'); NA.secureSet('actExpired', ''); return 0; }
+    } else {
+      const mins = ((all[64] << 24) >>> 0) + (all[65] << 16) + (all[66] << 8) + all[67];
+      if (mins > 0) {
+        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, all.slice(0, 64), enc.encode('unlock3|' + dev + '|' + mins));
+        if (ok) {
+          NA.secureSet('activated', '');
+          NA.secureSet('actInfo', JSON.stringify({ mins: mins, start: actNow() }));
+          NA.secureSet('actExpired', '');
+          return mins;
+        }
+      }
+    }
   } catch (e) { }
   return false;
 }
