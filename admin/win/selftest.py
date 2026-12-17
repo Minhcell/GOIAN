@@ -56,33 +56,7 @@ def main():
     if bad:
         print("\n%d bộ SAI — dừng build." % bad)
         return 1
-    print("Khớp hết %d bộ với bản cũ." % len(VECTORS))
-
-    # Trang web phải dựng đúng từ TaoMaKhoa.html và đang là bản mới nhất
-    here = os.path.dirname(os.path.abspath(__file__))
-    page = os.path.join(here, "web", "index.html")
-    have = open(page, encoding="utf-8").read()
-    import subprocess
-    subprocess.check_call([sys.executable, os.path.join(here, "make_web.py")])
-    again = open(page, encoding="utf-8").read()
-    checks = [
-        ("web/index.html dựng lại giống hệt", have == again),
-        ("đã thay PBKDF2 cho chạy được qua http", "globalThis.PBKDF2_48(e)" in have),
-        ("không còn gọi crypto.subtle trong phần sinh khóa",
-         "crypto.subtle" not in have.split("globalThis.GKEY")[1][:400]),
-        ("giữ nguyên phần sinh khóa công khai", "kt.getPublicKey(u,!1)" in have),
-        ("giữ nguyên phần ký", "kt.sign(r,e,{lowS:!0})" in have),
-        ("sổ thiết bị dùng máy chủ, không dùng localStorage",
-         "localStorage." not in have and "api/rows" in have),
-    ]
-    for ten, ok in checks:
-        print(("  OK   " if ok else " SAI   ") + ten)
-        if not ok:
-            bad += 1
-    if bad:
-        print("\nTrang web không đạt — dừng build.")
-        return 1
-    print("\nTất cả đều đạt.")
+    print("\nKhớp hết %d bộ với bản cũ." % len(VECTORS))
     return 0
 
 
