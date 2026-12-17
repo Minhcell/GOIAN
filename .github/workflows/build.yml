@@ -152,22 +152,37 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Cài PyInstaller
+      - name: Cài thư viện
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller
+          pip install flask==3.0.3 waitress==3.0.0 cryptography==42.0.8 pyinstaller
       - name: Kiểm tra lõi tạo khóa
         env:
           PYTHONIOENCODING: utf-8
           PYTHONUTF8: '1'
         run: python admin/win/selftest.py
+      - name: Nhúng khóa công khai kích hoạt
+        env:
+          PUB: ${{ secrets.UNLOCK_PUBKEY }}
+        run: |
+          $key = $env:PUB
+          if (-not $key) { $key = (Get-Content "admin/win/pubkey.txt" -Raw).Trim() }
+          if (-not $key) { Write-Error "Khong tim thay khoa cong khai"; exit 1 }
+          $p = "admin/win/activation.py"
+          (Get-Content $p -Raw -Encoding UTF8).Replace('@@UNLOCK_PUBKEY@@', $key) |
+            Set-Content $p -Encoding UTF8
+
       - name: Đóng gói exe
         run: >
           pyinstaller --noconfirm --onefile --windowed
           --name TaoMaKhoa
+          --add-data "admin/win/web;web"
           --paths admin/win
-          --hidden-import keycore
-          admin/win/taomakhoa.py
+          --hidden-import keycore --hidden-import webapp
+          --hidden-import auth_admin --hidden-import activation
+          --hidden-import waitress
+          --collect-submodules cryptography
+          admin/win/server.py
       - uses: actions/upload-artifact@v4
         with:
           name: TaoMaKhoa-exe

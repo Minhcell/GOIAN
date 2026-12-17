@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tạo Mã Khóa — đăng nhập</title>
+<style>
+:root{--bg:#0b1220;--card:#131c2e;--line:#24324f;--tx:#e6edf7;--mut:#8a9bb8;--ac:#22c55e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;
+     padding:16px;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.wrap{width:100%;max-width:430px}
+h1{font-size:19px;text-align:center;margin:0 0 4px}
+.sub{color:var(--mut);font-size:13px;text-align:center;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+label{color:var(--mut);font-size:13px;display:block;margin-bottom:5px}
+input{width:100%;background:#1b2740;border:1px solid var(--line);border-radius:10px;
+      color:var(--tx);padding:11px 12px;font:inherit;outline:none}
+input:focus{border-color:var(--ac)}
+button{background:#1b2740;border:1px solid var(--line);color:var(--tx);border-radius:10px;
+       padding:11px 16px;font:inherit;cursor:pointer;margin-top:10px;width:100%}
+button.g{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+.msg{min-height:20px;font-size:13px;margin-top:10px;line-height:1.5}
+.err{color:#f87171}.ok{color:var(--ac)}
+.note{color:var(--mut);font-size:12.5px;line-height:1.6;margin-top:10px}
+.link{color:#60a5fa;font-size:13px;text-align:center;margin-top:14px;cursor:pointer}
+.link:hover{text-decoration:underline}
+.hide{display:none}
+textarea{width:100%;background:#1b2740;border:1px solid var(--line);border-radius:10px;
+         color:var(--tx);padding:11px 12px;font-family:monospace;font-size:12px;
+         outline:none;resize:vertical;min-height:84px}
+.warn{color:#fbbf24;font-size:12.5px;line-height:1.6}
+</style></head><body>
+<div class="wrap">
+  <h1>🔑 Tạo Mã Khóa</h1>
+  <div class="sub" id="sub">Máy chủ nội bộ — chỉ người quản lý</div>
+
+  <!-- Đăng nhập -->
+  <div class="card" id="pane_login">
+    <label>Tên đăng nhập</label>
+    <input id="l_user" autocomplete="username">
+    <label style="margin-top:10px">Mật khẩu</label>
+    <input id="l_pw" type="password" autocomplete="current-password">
+    <div class="msg" id="l_msg"></div>
+    <button class="g" onclick="doLogin()">Đăng nhập</button>
+    <div class="link" onclick="show('forgot')">Quên mật khẩu admin?</div>
+  </div>
+
+  <!-- Đặt mật khẩu admin lần đầu -->
+  <div class="card hide" id="pane_setup">
+    <label>Tên đăng nhập admin (bạn tự đặt)</label>
+    <input id="s_user" autocomplete="off" placeholder="ví dụ: quantri">
+    <label style="margin-top:10px">Mật khẩu admin</label>
+    <input id="s_pw" type="password" autocomplete="new-password">
+    <label style="margin-top:10px">Gõ lại mật khẩu</label>
+    <input id="s_pw2" type="password" autocomplete="new-password">
+    <div class="msg" id="s_msg"></div>
+    <button class="g" onclick="doSetup()">Đặt mật khẩu admin</button>
+    <div class="note">
+      Máy chủ này chưa có tài khoản nào. Bạn tự đặt một lần, app không có sẵn
+      mật khẩu mặc định nào cả.<br><br>
+      <b>Nhớ kỹ mật khẩu này.</b> Nếu quên, bạn vẫn đặt lại được bằng cách dán
+      lại mã mở khóa đã nhập khi chạy exe lần đầu trên máy này — nên hãy giữ mã đó.
+    </div>
+  </div>
+
+  <!-- Quên mật khẩu -->
+  <div class="card hide" id="pane_forgot">
+    <label>Dán mã mở khóa đã nhập khi chạy exe lần đầu trên máy này</label>
+    <textarea id="f_code" autocomplete="off" spellcheck="false"
+              placeholder="Dán cả đoạn mã, có dấu gạch cũng được"></textarea>
+    <label style="margin-top:10px">Mật khẩu admin mới</label>
+    <input id="f_pw" type="password" autocomplete="new-password">
+    <label style="margin-top:10px">Gõ lại mật khẩu mới</label>
+    <input id="f_pw2" type="password" autocomplete="new-password">
+    <div class="msg" id="f_msg"></div>
+    <button class="g" onclick="doReset()">Đặt mật khẩu admin mới</button>
+    <button onclick="show('login')">Quay lại đăng nhập</button>
+    <div class="note">
+      Mã mở khóa chỉ người quản lý có, nên chỉ người quản lý đặt lại được
+      mật khẩu. Máy chủ đối chiếu ngay trong máy, không gửi đi đâu.
+    </div>
+  </div>
+</div>
+
+<script>
+function $(i){return document.getElementById(i);}
+function show(p){
+  ['login','setup','forgot'].forEach(x=>$('pane_'+x).classList.toggle('hide',x!==p));
+  $('sub').textContent = p==='setup' ? 'Đặt mật khẩu admin lần đầu'
+                       : p==='forgot' ? 'Đặt lại mật khẩu admin'
+                       : 'Máy chủ nội bộ — chỉ người quản lý';
+}
+function say(id,text,cls){ const e=$(id); e.textContent=text||''; e.className='msg '+(cls||''); }
+
+async function post(url,body){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+                           body:JSON.stringify(body)});
+  try{ return await r.json(); }catch(e){ return {ok:false,msg:'Máy chủ không trả lời'}; }
+}
+
+async function init(){
+  try{
+    const s=await (await fetch('api/state',{cache:'no-store'})).json();
+    if(s.logged){ location.href='.'; return; }
+    show(s.setup ? 'setup' : 'login');
+    if(!s.setup && s.user) $('l_user').value=s.user;
+    $(s.setup ? 's_user' : 'l_pw').focus();
+  }catch(e){ show('login'); }
+}
+
+async function doLogin(){
+  say('l_msg','Đang kiểm tra…');
+  const j=await post('api/login',{user:$('l_user').value,pw:$('l_pw').value});
+  if(j.ok){ location.href='.'; } else say('l_msg',j.msg||'Sai tên đăng nhập hoặc mật khẩu','err');
+}
+async function doSetup(){
+  say('s_msg','Đang đặt…');
+  const j=await post('api/setup',{user:$('s_user').value,pw:$('s_pw').value,pw2:$('s_pw2').value});
+  if(j.ok){ say('s_msg','Đã đặt xong, đang vào…','ok'); setTimeout(()=>location.href='.',600); }
+  else say('s_msg',j.msg||'Không đặt được','err');
+}
+async function doReset(){
+  say('f_msg','Đang kiểm tra mã…');
+  const j=await post('api/reset',{code:$('f_code').value,pw:$('f_pw').value,pw2:$('f_pw2').value});
+  if(j.ok){ say('f_msg','Đã đặt mật khẩu mới, đang vào…','ok'); setTimeout(()=>location.href='.',600); }
+  else say('f_msg',j.msg||'Không đặt được','err');
+}
+
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  if(!$('pane_login').classList.contains('hide')) doLogin();
+  else if(!$('pane_setup').classList.contains('hide')) doSetup();
+});
+init();
+</script>
+</body></html>
