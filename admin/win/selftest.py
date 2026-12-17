@@ -12,6 +12,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import keycore as K
 
+# Màn hình lệnh của Windows mặc định không phải UTF-8, in tiếng Việt sẽ lỗi.
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 VECTORS = [
     ('cau mat khau thu nghiem 123',
      '40CF9A8CE8755C410DA2970A4812', 0,
