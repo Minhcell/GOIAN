@@ -1,0 +1,72 @@
+TẠO MÃ KHÓA — BẢN WINDOWS (TaoMaKhoa.exe)
+=========================================
+
+CHỈ NGƯỜI QUẢN LÝ GIỮ FILE NÀY. Không gửi cho người dùng.
+
+
+1. TẢI VÀ CHẠY
+--------------
+Tải TaoMaKhoa.exe, để ở đâu cũng được (ví dụ D:\TaoMaKhoa\).
+Chạy thẳng, không cần cài gì thêm.
+
+Lần đầu Windows có thể báo "Windows protected your PC":
+bấm "More info" rồi "Run anyway".
+
+
+2. CÂU MẬT KHẨU
+---------------
+Gõ ĐÚNG câu mật khẩu bạn vẫn dùng trên TaoMaKhoa.apk.
+Cùng một câu thì ra cùng một khóa, nên mã tạo ra từ bản Windows
+và bản điện thoại hoàn toàn giống nhau.
+
+Sai một chữ sẽ ra khóa khác và mã không mở được app.
+App không lưu câu mật khẩu — mỗi lần mở lại phải gõ lại.
+
+
+3. TẠO MÃ MỞ KHÓA CHO NGƯỜI DÙNG
+--------------------------------
+  a. Người dùng mở app, chép MÃ MÁY gửi cho bạn.
+  b. Dán mã máy vào ô "Mã máy người dùng gửi tới" (nút Dán cho nhanh).
+  c. Chọn thời hạn: Vĩnh viễn, hoặc một mốc có sẵn, hoặc "Tự nhập…"
+     rồi gõ số và chọn phút / giờ / ngày.
+  d. Bấm "Tạo mã mở khóa".
+  e. Bấm "Sao chép mã mở khóa để gửi", dán vào tin nhắn gửi người dùng.
+
+Thời hạn bắt đầu tính từ lúc NGƯỜI DÙNG nhập mã vào app, không phải
+lúc bạn tạo mã.
+
+Mã chỉ mở được đúng cái máy đã gửi mã máy đó. Người khác lấy được
+mã cũng không dùng được.
+
+
+4. SỔ LƯU THIẾT BỊ
+------------------
+Sau khi tạo mã, bấm "Lưu dòng này vào sổ" để ghi lại.
+Bấm "Tải Excel (CSV)" để xuất file gồm: STT, IMEI, Mã máy,
+Mã nhập vô app, Thời hạn, Ngày tạo.
+
+Sổ nằm ở:  %APPDATA%\TaoMaKhoa\so_thiet_bi.json
+Muốn chuyển sang máy khác thì chép file này qua.
+
+
+5. KHÓA CÔNG KHAI (chỉ làm một lần cho mỗi app)
+-----------------------------------------------
+Bấm "Hiện khóa công khai", chép chuỗi đó, rồi dán vào:
+  - GitHub Secret tên UNLOCK_PUBKEY của repo app đó, HOẶC
+  - file app/pubkey.txt trong repo (với app Quản lý Giám sát).
+
+Khóa công khai chỉ KIỂM TRA được chữ ký, không tạo được mã,
+nên để công khai không sao. Cái phải giữ kín là CÂU MẬT KHẨU.
+
+
+6. HẾT HẠN THÌ SAO
+------------------
+App tự khóa lại và sinh MÃ MÁY MỚI. Người dùng gửi mã máy mới,
+bạn tạo mã mở khóa mới như trên. Mã cũ không dùng lại được.
+
+
+7. CÙNG BỘ VỚI CÁC APP
+----------------------
+Mã tạo ra ở đây dùng được cho mọi app có khóa kích hoạt:
+Gọi Mã Hóa, Đo Sóng CGI, Bản Đồ KML, Bài Hát Tặng,
+AI Local Trí Thức, Quản lý Giám sát & Xác minh...

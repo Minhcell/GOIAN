@@ -142,3 +142,35 @@ jobs:
           cd tools
           R=$(node e2e.mjs "${{ needs.server.outputs.host }}" ../app/src/main/assets 2>&1 | tail -c 600 | tr '\n' ' ')
           echo "::warning::RESULT e2e: $R"
+
+  winexe:
+    name: Tạo Mã Khóa (bản Windows .exe)
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Cài PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+      - name: Kiểm tra lõi tạo khóa
+        run: python admin/win/selftest.py
+      - name: Đóng gói exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name TaoMaKhoa
+          --paths admin/win
+          --hidden-import keycore
+          admin/win/taomakhoa.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TaoMaKhoa-exe
+          path: dist/TaoMaKhoa.exe
+      - name: Gắn exe vào bản phát hành
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v4.22.${{ github.run_number }}
+          files: dist/TaoMaKhoa.exe
